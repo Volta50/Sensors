@@ -56,19 +56,25 @@ def choose_port(port_arg):
     return ports[int(input("Elige el número: "))].device
 
 
-def measure(ser, level_str, timeout=15.0):
+def measure(ser, level_str, timeout=15.0, begin_timeout=3.0):
     """Envía m,<nivel> y devuelve (lista de mV, duración en ms)."""
     ser.reset_input_buffer()
     ser.write(f"m,{level_str}\n".encode())
 
     samples, in_block = [], False
-    deadline = time.time() + timeout
+    t0 = time.time()
+    deadline = t0 + timeout
     while time.time() < deadline:
+        if not in_block and time.time() - t0 > begin_timeout:
+            raise TimeoutError(
+                "No llegó 'BEGIN' del ESP32. ¿Está cargado esp32_MuestreoCSV.ino? "
+                "(¿y el Monitor Serie del Arduino IDE cerrado?)"
+            )
         line = ser.readline().decode(errors="replace").strip()
         if not line:
             continue
-        if line.startswith("ERR"):
-            raise RuntimeError(line)
+        if line.startswith("ERR") or line.startswith("Comando desconocido"):
+            raise RuntimeError(f"{line}  -> el ESP32 tiene otro sketch; carga esp32_MuestreoCSV.ino")
         if line.startswith("BEGIN"):
             in_block, samples = True, []
         elif in_block and line.startswith("S,"):
@@ -100,7 +106,7 @@ def compute_stats(samples_mv):
 
 
 def append_rows(path, fields, rows):
-    new_file = not path.exists()
+    new_file = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         if new_file:
@@ -109,7 +115,7 @@ def append_rows(path, fields, rows):
 
 
 def read_rows(path):
-    if not path.exists():
+    if not path.exists() or path.stat().st_size == 0:
         return []
     with open(path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
