@@ -6,7 +6,7 @@ Uso:
     pip install pyserial numpy
     python calibracion.py                      # autodetecta el puerto
     python calibracion.py --port COM5          # o /dev/ttyUSB0
-    python calibracion.py --csv calibracion.csv
+    python calibracion.py --csv ../data/final/calibracion_Up.csv
 
 Comandos dentro del programa:
     m,<nivel_cm>   toma una muestra (100 lecturas / 1 s) a ese nivel. Ej: m,1  m,2.5
@@ -15,9 +15,9 @@ Comandos dentro del programa:
     undo           borra la última medición (resumen y crudo)
     q              salir
 
-Archivos generados:
-    calibracion.csv         una fila por medición (media, desv. est., min, max, ...)
-    calibracion_crudo.csv   las 100 muestras de cada medición
+Archivos generados (por defecto en data/pruebas/, con fecha y hora en el nombre):
+    calibracion_<fecha>.csv         una fila por medición (media, desv. est., min, max, ...)
+    calibracion_<fecha>_crudo.csv   las 100 muestras de cada medición
 """
 
 import argparse
@@ -31,6 +31,8 @@ from pathlib import Path
 import numpy as np
 import serial
 from serial.tools import list_ports
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 SUMMARY_FIELDS = [
     "timestamp", "nivel_cm", "n", "mean_mV", "std_mV",
@@ -208,11 +210,13 @@ def main():
     ap = argparse.ArgumentParser(description="Calibración voltaje->nivel con ESP32")
     ap.add_argument("--port", help="Puerto serie (COM5, /dev/ttyUSB0...). Autodetecta si se omite.")
     ap.add_argument("--baud", type=int, default=115200)
-    ap.add_argument("--csv", default="calibracion.csv", help="CSV de resumen")
+    default_csv = DATA_DIR / "pruebas" / f"calibracion_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    ap.add_argument("--csv", default=str(default_csv), help="CSV de resumen")
     args = ap.parse_args()
 
     summary_path = Path(args.csv)
     raw_path = summary_path.with_name(summary_path.stem + "_crudo" + summary_path.suffix)
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
 
     port = choose_port(args.port)
     print(f"Conectando a {port} @ {args.baud}...")

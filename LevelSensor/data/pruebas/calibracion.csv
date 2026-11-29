@@ -1,0 +1,2 @@
+timestamp,nivel_cm,n,mean_mV,std_mV,min_mV,max_mV,median_mV,mean_V,std_V,elapsed_ms
+2026-11-29T00:52:33.936,1.000,100,568.260,488.978,142,1868,394.0,0.56826,0.48898,990

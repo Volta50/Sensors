@@ -2,13 +2,13 @@
 """
 Análisis de características estáticas del sensor de nivel (datasheet).
 
-Usa los CSV de subida y bajada generados por calibracion.py:
+Usa los CSV de subida y bajada generados por calibracion.py (en data/final/):
     calibracion_Up.csv   / calibracion_crudo_Up.csv
     calibracion_Down.csv / calibracion_crudo_Down.csv
 
 Calcula: FSI, FSO, sensibilidad, no linealidad, histéresis, precisión,
-exactitud, repetibilidad (estimada) y resolución. Genera figuras en figuras/
-(PDF para LaTeX + PNG) y un resumen en resultados.md.
+exactitud, repetibilidad (estimada) y resolución. Genera figuras en resultados/figuras/
+(PDF para LaTeX + PNG) y un resumen en resultados/resultados.md.
 
 Uso:
     python analisis_datasheet.py
@@ -18,6 +18,8 @@ Uso:
 import argparse
 import csv
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -63,15 +65,19 @@ def save(fig, out, name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--up", default="calibracion_Up.csv")
-    ap.add_argument("--down", default="calibracion_Down.csv")
-    ap.add_argument("--out", default="figuras")
+    ap.add_argument("--up", default=str(ROOT / "data" / "final" / "calibracion_Up.csv"))
+    ap.add_argument("--down", default=str(ROOT / "data" / "final" / "calibracion_Down.csv"))
+    ap.add_argument("--out", default=str(ROOT / "resultados" / "figuras"))
     a = ap.parse_args()
     out = Path(a.out)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
 
-    up, raw_up = load(a.up, a.up.replace("calibracion_", "calibracion_crudo_"))
-    dn, raw_dn = load(a.down, a.down.replace("calibracion_", "calibracion_crudo_"))
+    def crudo(p):
+        p = Path(p)
+        return p.with_name(p.name.replace("calibracion_", "calibracion_crudo_", 1))
+
+    up, raw_up = load(a.up, crudo(a.up))
+    dn, raw_dn = load(a.down, crudo(a.down))
 
     h_up = np.array(sorted(up)); v_up = np.array([up[h][0] for h in h_up]); s_up = np.array([up[h][1] for h in h_up])
     h_dn = np.array(sorted(dn)); v_dn = np.array([dn[h][0] for h in h_dn]); s_dn = np.array([dn[h][1] for h in h_dn])
@@ -219,7 +225,7 @@ def main():
     # =============================== RESUMEN ===============================
     lines = [
         "# Características estáticas — análisis inicial", "",
-        f"Datos: `{a.up}` ({len(h_up)} niveles), `{a.down}` ({len(h_dn)} niveles), 100 lecturas/nivel en 1 s.", "",
+        f"Datos: `{Path(a.up).name}` ({len(h_up)} niveles), `{Path(a.down).name}` ({len(h_dn)} niveles), 100 lecturas/nivel en 1 s.", "",
         "| Especificación | Valor | Cómo se calculó |", "|---|---|---|",
         f"| FSI | {fsi_lo:.0f} – {fsi_hi:.0f} cm ({FSI:.0f} cm) | Rango de nivel medido |",
         f"| FSO | {FSO:.0f} mV (recta) · {fso_meas:.0f} mV medido ({v_all.min():.0f}–{v_all.max():.0f} mV) | \\|m\\|·FSI sobre la recta; medido = máx − mín |",
@@ -235,7 +241,7 @@ def main():
         f"Tramos no monótonos (la salida no baja al subir el nivel): {', '.join(nonmono) or 'ninguno'}",
         f"Sensibilidad local entre niveles consecutivos: mín {(-steps).min():.1f} mV/cm, máx {(-steps).max():.1f} mV/cm",
     ]
-    Path("resultados.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out.parent / "resultados.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print(f"\nFiguras en {out}/  (PDF + PNG)")
 

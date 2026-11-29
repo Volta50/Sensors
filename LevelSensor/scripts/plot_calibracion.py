@@ -7,9 +7,9 @@ y redibuja cada vez que cambian.
 
 Uso:
     pip install matplotlib numpy
-    python plot_calibracion.py                         # vigila calibracion.csv
+    python plot_calibracion.py                         # vigila el CSV más reciente de data/pruebas/
     python plot_calibracion.py --csv otro.csv
-    python plot_calibracion.py pepe/calibracion_upWards.csv pepe/calibracion_downWards.csv
+    python plot_calibracion.py ../data/pepe/calibracion_upWards.csv ../data/pepe/calibracion_downWards.csv
     python plot_calibracion.py --grado 2 --once        # sin modo en vivo
 
 Paneles:
@@ -19,6 +19,7 @@ Paneles:
 
 import argparse
 import csv
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -42,6 +43,15 @@ def raw_path_for(summary):
     return next((c for c in candidates if c.exists()), candidates[0])
 
 
+def latest_summary():
+    """CSV de resumen más reciente en data/pruebas/ (ignora los *_crudo*)."""
+    pruebas = Path(__file__).resolve().parent.parent / "data" / "pruebas"
+    cands = [p for p in pruebas.glob("calibracion*.csv") if "crudo" not in p.stem]
+    if not cands:
+        sys.exit(f"No hay CSV de calibración en {pruebas}; usa --csv o pasa archivos.")
+    return max(cands, key=lambda p: p.stat().st_mtime)
+
+
 def mtime(p):
     try:
         return p.stat().st_mtime_ns
@@ -52,13 +62,13 @@ def mtime(p):
 def main():
     ap = argparse.ArgumentParser(description="Gráfica en vivo de la calibración")
     ap.add_argument("files", nargs="*", help="CSV(s) de resumen a graficar")
-    ap.add_argument("--csv", default="calibracion.csv", help="CSV de resumen si no se dan archivos")
+    ap.add_argument("--csv", help="CSV de resumen si no se dan archivos (por defecto, el más reciente de data/pruebas/)")
     ap.add_argument("--grado", type=int, default=1, help="grado del ajuste polinómico (1 por defecto)")
     ap.add_argument("--intervalo", type=float, default=1.0, help="segundos entre comprobaciones")
     ap.add_argument("--once", action="store_true", help="dibujar una vez y no vigilar cambios")
     args = ap.parse_args()
 
-    summaries = [Path(f) for f in (args.files or [args.csv])]
+    summaries = [Path(f) for f in (args.files or [args.csv or latest_summary()])]
     raws = [raw_path_for(s) for s in summaries]
     watched = summaries + raws
 
