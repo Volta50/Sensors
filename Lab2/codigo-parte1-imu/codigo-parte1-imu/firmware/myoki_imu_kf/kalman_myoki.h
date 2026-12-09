@@ -93,11 +93,12 @@ static inline bool inv_pequena(const float A[NZ_MAX][NZ_MAX], float Ai[NZ_MAX][N
 
 // ---------- inicialización ---------------------------------------------------
 // dt      : periodo de muestreo Δt [s]
-// q_eta   : varianza de w_η por paso [rad²]        (diagonal de Q, ángulos)
+// q_eta   : varianza de w_η por paso [rad²] para φ y θ  (diagonal de Q)
+// q_psi   : varianza de w_η por paso [rad²] para ψ      (diagonal de Q)
 // q_b     : varianza de w_b por paso [(rad/s)²]    (diagonal de Q, sesgos)
 // r_phi, r_theta, r_psi : varianzas de φ_acc, θ_acc, ψ_mag [rad²] (diagonal de R)
 static inline void kf_init(KalmanMyoki& kf, float dt,
-                           float q_eta, float q_b,
+                           float q_eta, float q_psi, float q_b,
                            float r_phi, float r_theta, float r_psi) {
   memset(&kf, 0, sizeof(kf));
   // F = [[I, −Δt I], [0, I]]
@@ -107,8 +108,9 @@ static inline void kf_init(KalmanMyoki& kf, float dt,
   for (int i = 0; i < 3; i++)  kf.G[i][i] = dt;
   // H = [[1 0 0 0 0 0], [0 1 0 0 0 0], [0 0 1 0 0 0]]
   for (int i = 0; i < NZ_MAX; i++) kf.H[i][i] = 1.0f;
-  // Q = diag(q_η, q_η, q_η, q_b, q_b, q_b)
+  // Q = diag(q_η, q_η, q_ψ, q_b, q_b, q_b)
   for (int i = 0; i < 3; i++) { kf.Q[i][i] = q_eta; kf.Q[i + 3][i + 3] = q_b; }
+  kf.Q[2][2] = q_psi;
   // R = diag(r_φ, r_θ, r_ψ)
   kf.R[0][0] = r_phi;
   kf.R[1][1] = r_theta;
@@ -141,6 +143,64 @@ static inline void kf_predecir(KalmanMyoki& kf, const float u[NU]) {
     }
   for (int i = 0; i < NX; i++)
     for (int j = 0; j < NX; j++) kf.P[i][j] = FPFt[i][j] + kf.Q[i][j];
+  kf.x[0] = envolver_pi(kf.x[0]);
+  kf.x[2] = envolver_pi(kf.x[2]);
+}
+
+// ---------- PREDICCIÓN con la cinemática completa T(φ, θ) (EKF) -------------
+// La aproximación T ≈ I del enunciado sólo vale cerca de φ = θ = 0. Con la
+// placa inclinada, ω_b no es η̇: la relación exacta es η̇ = T(φ, θ) (ω − b),
+//     φ̇ = p + tanθ (q sφ + r cφ)
+//     θ̇ = q cφ − r sφ
+//     ψ̇ = (q sφ + r cφ) / cθ
+// Con T ≈ I, al girar inclinado el modelo y las mediciones discrepan siempre
+// en el mismo sentido y esa discrepancia la absorben los sesgos b (que
+// reaccionan lento): el filtro "deriva". Aquí se propaga el estado con T
+// completa y P con el jacobiano
+//     F_k = I + Δt [ ∂(T v)/∂η   −T ]      v = ω − b̂
+//                  [     0        0 ]
+// (filtro de Kalman extendido; la corrección no cambia porque H es lineal).
+// Singular en θ = ±90° (bloqueo de cardán): cos θ se limita a ≥ 0,05.
+static inline void kf_predecir_T(KalmanMyoki& kf, const float u[NU], float dt) {
+  float sp = sinf(kf.x[0]), cp = cosf(kf.x[0]);
+  float st = sinf(kf.x[1]), ct = cosf(kf.x[1]);
+  if (fabsf(ct) < 0.05f) ct = (ct < 0 ? -0.05f : 0.05f);
+  float tt = st / ct;
+  float p = u[0] - kf.x[3], q = u[1] - kf.x[4], r = u[2] - kf.x[5];
+  float a = q * sp + r * cp;          // q sφ + r cφ
+  float b = q * cp - r * sp;          // q cφ − r sφ
+
+  // T(φ, θ)
+  float T[3][3] = { { 1, sp * tt, cp * tt },
+                    { 0, cp,      -sp     },
+                    { 0, sp / ct, cp / ct } };
+  // ∂(T v)/∂[φ θ]  (ψ no aparece en T)
+  float J[3][2] = { { tt * b,  a / (ct * ct)      },
+                    { -a,      0                  },
+                    { b / ct,  a * st / (ct * ct) } };
+
+  // F_k (se guarda en kf.F para que P use la del paso actual)
+  memset(kf.F, 0, sizeof(kf.F));
+  for (int i = 0; i < NX; i++) kf.F[i][i] = 1.0f;
+  for (int i = 0; i < 3; i++) {
+    kf.F[i][0] += dt * J[i][0];
+    kf.F[i][1] += dt * J[i][1];
+    for (int j = 0; j < 3; j++) kf.F[i][3 + j] = -dt * T[i][j];
+  }
+
+  // x̂⁻ = x̂ + Δt T(η̂) (ω − b̂)   (los sesgos no cambian)
+  float eta_dot[3] = { p + tt * a, b, a / ct };
+  for (int i = 0; i < 3; i++) kf.x[i] += dt * eta_dot[i];
+
+  // P⁻ = F P F^T + Q
+  float FP[NX][NX];
+  mat_mul(&kf.F[0][0], &kf.P[0][0], &FP[0][0], NX, NX, NX);
+  for (int i = 0; i < NX; i++)
+    for (int j = 0; j < NX; j++) {
+      float s = 0.0f;
+      for (int k = 0; k < NX; k++) s += FP[i][k] * kf.F[j][k];
+      kf.P[i][j] = s + kf.Q[i][j];
+    }
   kf.x[0] = envolver_pi(kf.x[0]);
   kf.x[2] = envolver_pi(kf.x[2]);
 }

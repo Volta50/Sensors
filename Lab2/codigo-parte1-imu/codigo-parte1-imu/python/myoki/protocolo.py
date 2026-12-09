@@ -19,7 +19,7 @@ Mensajes ZeroMQ: multipart [tópico, JSON]. Unidades SI (rad, rad/s, g).
     cfg/kf    valores de Q y R que la ESP32 está usando (tras cada cambio)
 
 Comandos hacia la ESP32 (sintonización en vivo): socket PUSH → PULL del puente
-en el puerto PUERTO_CMD; texto "Q <q_eta> <q_b>", "R <r_phi> <r_theta> [<r_psi>]"
+en el puerto PUERTO_CMD; texto "Q <q_eta> <q_b> [<q_psi>]", "R <r_phi> <r_theta> [<r_psi>]"
 o "?".
 (diag/kf no empieza por "est/kf" a propósito: en ZeroMQ el filtro por tópico es
 por PREFIJO, y quien se suscriba a "est/kf" no debe recibir también P y K.)

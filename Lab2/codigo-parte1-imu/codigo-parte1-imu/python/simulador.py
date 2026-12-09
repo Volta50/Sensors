@@ -31,6 +31,7 @@ from myoki.protocolo import (FORMATO, PUERTO_ZMQ, Desempaquetador, SYNC, LEN_PAY
 _fw = firmware.leer()
 DT, DECIM, MAG_DIV = 1.0 / _fw["FS_HZ"], int(_fw["DECIMACION"]), int(_fw["MAG_DIV"])
 Q_ETA, Q_B = _fw["Q_ETA"], _fw["Q_B"]
+Q_PSI = _fw.get("Q_PSI", Q_ETA)
 R_PHI, R_THETA, R_PSI = _fw["R_PHI"], _fw["R_THETA"], _fw["R_PSI"]
 
 # Campo terrestre simulado en NED: 30 µT con inclinación de 30° (hacia abajo)
@@ -86,11 +87,11 @@ def main():
     print(f"[simulador] publicando en tcp://*:{PUERTO_ZMQ}  (Ctrl+C para salir)")
     print(f"[simulador] Q = ({Q_ETA:.2e}, {Q_B:.2e})  R = ({R_PHI:.2e}, {R_THETA:.2e}, "
           f"{R_PSI:.2e})  (del firmware)")
-    Qs = np.diag([Q_ETA] * 3 + [Q_B] * 3)
+    Qs = np.diag([Q_ETA, Q_ETA, Q_PSI] + [Q_B] * 3)
     Rs = np.diag([R_PHI, R_THETA, R_PSI])
 
     def publicar_cfg(t):
-        cfg = dict(q_eta=Qs[0, 0], q_b=Qs[3, 3], r_phi=Rs[0, 0], r_theta=Rs[1, 1],
+        cfg = dict(q_eta=Qs[0, 0], q_psi=Qs[2, 2], q_b=Qs[3, 3], r_phi=Rs[0, 0], r_theta=Rs[1, 1],
                    r_psi=Rs[2, 2], t=t)
         pub.send_multipart([b"cfg/kf", json.dumps(cfg).encode()])
 
@@ -119,7 +120,8 @@ def main():
                 try:
                     v = [float(p) for p in partes[1:]]
                     if partes[0] == "Q" and len(v) >= 2 and min(v[:2]) > 0:
-                        Qs = np.diag([v[0]] * 3 + [v[1]] * 3)
+                        q_psi = v[2] if len(v) >= 3 and v[2] > 0 else Qs[2, 2]
+                        Qs = np.diag([v[0], v[0], q_psi] + [v[1]] * 3)
                     elif partes[0] == "R" and len(v) >= 2 and min(v) > 0:
                         Rs[0, 0], Rs[1, 1] = v[0], v[1]
                         if len(v) >= 3:

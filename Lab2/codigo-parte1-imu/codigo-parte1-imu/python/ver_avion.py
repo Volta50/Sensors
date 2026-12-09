@@ -13,8 +13,19 @@ La orientación se arma como en la ecuación (6): R = R_z(ψ) R_y(θ) R_x(φ)
 salen sus ejes x_b (nariz), y_b (ala derecha) y z_b (abajo), en flechas
 gruesas; abajo, en flechas finas, los ejes fijos N, E, D.
 
+Vectores medidos (salen del centro del avión, normalizados):
+    g  (morado)   gravedad medida por el acelerómetro, g_b = −f_b
+    B  (naranja)  campo magnético calibrado, (m_b − MAG_OFFSET)·MAG_ESCALA
+Están medidos en {b} y se dibujan rotados con la orientación ESTIMADA de cada
+panel. Si la estimación es buena, g apunta recto hacia abajo y B queda fijo,
+apuntando al norte magnético e inclinado hacia abajo, aunque el avión gire.
+En flechas tenues, las direcciones esperadas (abajo, y el norte magnético con
+la declinación del firmware y la inclinación medida). Abajo de cada panel, el
+ángulo entre cada vector medido y el esperado.
+
     python ver_avion.py             los cinco
     python ver_avion.py kalman      sólo el Kalman completo, grande
+    python ver_avion.py --sin-vectores   sin g ni B
 
 Requiere pyqtgraph, PyQt6 y PyOpenGL (están en requirements.txt).
 """
@@ -27,7 +38,7 @@ import pyqtgraph as pg
 import pyqtgraph.opengl as gl
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from myoki import red
+from myoki import firmware, red
 from myoki.avion import (NED_A_PANTALLA, R_rpy, bordes_avion, colores_iluminados,
                          triangulos_avion)
 
@@ -44,6 +55,35 @@ L = 1.8          # medio lado de la escena
 Z_SUELO = -L
 L_NED, L_CUERPO = 1.0, 1.5      # largo de las flechas de los ejes
 EJES = [("x", (0.85, 0.15, 0.15, 1)), ("y", (0.15, 0.6, 0.15, 1)), ("z", (0.15, 0.35, 0.9, 1))]
+L_VEC = 1.3                     # largo de las flechas g y B
+# nombre, color de la flecha medida (la esperada usa el mismo, más tenue)
+VECTORES = [("g", (0.50, 0.15, 0.65)), ("B", (0.95, 0.55, 0.05))]
+
+
+def calibracion_mag():
+    """MAG_OFFSET, MAG_ESCALA y declinación [rad] del firmware (o neutros)."""
+    try:
+        off = np.array(firmware.leer_arreglo("MAG_OFFSET"))
+        esc = np.array(firmware.leer_arreglo("MAG_ESCALA"))
+        dec = np.radians(firmware.leer().get("DECLINACION_DEG", 0.0))
+    except SystemExit:
+        print("[ver_avion] no encontré la calibración del magnetómetro en el firmware")
+        off, esc, dec = np.zeros(3), np.ones(3), 0.0
+    return off, esc, dec
+
+
+def vectores_medidos(raw, off, esc):
+    """(g_b, B_b) unitarios en {b} a partir de un mensaje imu/raw, o None."""
+    f = np.array([raw["ax"], raw["ay"], raw["az"]])
+    m = (np.array([raw["mx"], raw["my"], raw["mz"]]) - off) * esc
+    nf, nm = np.linalg.norm(f), np.linalg.norm(m)
+    if nf < 1e-6 or nm < 1e-6:
+        return None
+    return -f / nf, m / nm
+
+
+def angulo(u, v):
+    return np.degrees(np.arccos(np.clip(np.dot(u, v), -1.0, 1.0)))
 
 
 def flecha(o, d):
@@ -67,9 +107,10 @@ def flecha(o, d):
 class Panel(QtWidgets.QWidget):
     """Una vista 3D con un avión, sus ejes, su sombra, el suelo y los ejes NED."""
 
-    def __init__(self, titulo, mide, tri_b, rgb, seg_b):
+    def __init__(self, titulo, mide, tri_b, rgb, seg_b, con_vectores=True):
         super().__init__()
         self.tri_b, self.rgb, self.seg_b, self.mide = tri_b, rgb, seg_b, mide
+        self.con_vectores = con_vectores
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         t = QtWidgets.QLabel(titulo)
@@ -124,12 +165,31 @@ class Panel(QtWidgets.QWidget):
             self.ejes_b.append(linea)
             self.textos_b.append(txt)
 
+        # vectores medidos g y B (gruesos) y sus direcciones esperadas (tenues)
+        self.vec, self.vec_txt, self.vec_ref = [], [], []
+        if con_vectores:
+            for nombre, col in VECTORES:
+                ref = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 0.35),
+                                        width=1.5, antialias=True, glOptions="translucent")
+                linea = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 1),
+                                          width=3.5, antialias=True)
+                txt = gl.GLTextItem(pos=np.zeros(3), text=nombre,
+                                    color=tuple(int(255 * c) for c in col))
+                for item in (ref, linea, txt):
+                    item.setVisible(False)           # hasta que llegue imu/raw
+                    self.vista.addItem(item)
+                self.vec_ref.append(ref)
+                self.vec.append(linea)
+                self.vec_txt.append(txt)
+
         self.texto = QtWidgets.QLabel("esperando datos…")
         self.texto.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         self.texto.setStyleSheet("font-family: monospace; font-size: 14px;")
         lay.addWidget(self.texto)
 
-    def actualizar(self, phi, theta, psi, nota=""):
+    def actualizar(self, phi, theta, psi, nota="", vectores=None, referencias=None):
+        """vectores = (g_b, B_b) unitarios en {b}; referencias = (g_n, B_n)
+        esperados en NED. Si faltan, no se dibujan g ni B."""
         M = NED_A_PANTALLA @ R_rpy(phi, theta, psi)       # {b} → NED → pantalla
         tri = self.tri_b @ M.T                            # (T, 3, 3)
         v = tri.reshape(-1, 3)
@@ -145,7 +205,23 @@ class Panel(QtWidgets.QWidget):
             self.textos_b[i].setData(pos=1.12 * d)
         partes = [f"{s} = {a * R2D:6.1f}°" if s in self.mide else f"{s} =    —  "
                   for s, a in (("φ", phi), ("θ", theta), ("ψ", psi))]
-        self.texto.setText("   ".join(partes) + (f"\n{nota}" if nota else ""))
+        lineas = ["   ".join(partes)]
+        if self.con_vectores and vectores is not None and referencias is not None:
+            R = R_rpy(phi, theta, psi)                    # {b} → NED
+            errores = []
+            for i, (nombre, _) in enumerate(VECTORES):
+                v_n = R @ vectores[i]                     # medido, llevado a NED
+                d = NED_A_PANTALLA @ v_n * L_VEC
+                self.vec[i].setData(pos=flecha(np.zeros(3), d))
+                self.vec_txt[i].setData(pos=1.1 * d)
+                self.vec_ref[i].setData(pos=flecha(np.zeros(3), NED_A_PANTALLA @ referencias[i] * L_VEC))
+                for item in (self.vec[i], self.vec_txt[i], self.vec_ref[i]):
+                    item.setVisible(True)
+                errores.append(f"∠{nombre} = {angulo(v_n, referencias[i]):5.1f}°")
+            lineas.append("   ".join(errores))
+        if nota:
+            lineas.append(nota)
+        self.texto.setText("\n".join(lineas))
 
 
 def main():
@@ -153,14 +229,19 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("modo", nargs="?", choices=["todos", "kalman"], default="todos")
     ap.add_argument("--host", default="localhost", help="IP del PC donde corre el puente")
+    ap.add_argument("--sin-vectores", action="store_true", help="no dibujar g ni B")
     args = ap.parse_args()
+    con_vectores = not args.sin_vectores
+    off, esc, dec = calibracion_mag()
 
     topicos = ["est/kf"] if args.modo == "kalman" else list(FUENTES)
     ultimo = {top: None for top in topicos}        # sólo interesa el ÚLTIMO mensaje
+    if con_vectores:
+        ultimo["imu/raw"] = None
     candado = threading.Lock()
 
     def recibir():
-        sub = red.suscriptor(args.host, topicos, hwm=50)   # no acumular mensajes viejos
+        sub = red.suscriptor(args.host, list(ultimo), hwm=50)   # no acumular mensajes viejos
         while True:
             top, m = red.recibir(sub)
             if top in ultimo:
@@ -175,7 +256,8 @@ def main():
     seg_b = bordes_avion()
     ventana = QtWidgets.QWidget()
     ventana.setWindowTitle("Lab 2 MYOKI — orientación estimada · R = R_z(ψ) R_y(θ) R_x(φ)")
-    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, seg_b) for top in topicos}
+    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, seg_b, con_vectores)
+               for top in topicos}
 
     if len(topicos) == 1:
         QtWidgets.QHBoxLayout(ventana).addWidget(paneles[topicos[0]])
@@ -194,16 +276,35 @@ def main():
     for p in paneles.values():
         p.actualizar(0.0, 0.0, 0.0, "esperando datos…")
 
-    vistos = {top: None for top in topicos}
+    vistos = {top: None for top in ultimo}
+    angulos = {top: None for top in topicos}         # última orientación de cada panel
+    estado = {"vec": None, "ref": None}
+    g_n = np.array([0.0, 0.0, 1.0])                  # la gravedad apunta hacia abajo (+D)
 
     def refrescar():
         with candado:
             copia = dict(ultimo)
+        raw = copia.pop("imu/raw", None)
+        hay_vec_nuevo = raw is not None and raw is not vistos["imu/raw"]
+        if hay_vec_nuevo:
+            vistos["imu/raw"] = raw
+            v = vectores_medidos(raw, off, esc)
+            if v is not None:
+                estado["vec"] = v
+                # B esperado: norte magnético (azimut = declinación, porque ψ
+                # incluye δ) con la inclinación medida ahora; el ángulo entre g
+                # y B no depende de la orientación, así que no es circular.
+                incl = np.arcsin(np.clip(np.dot(v[0], v[1]), -1.0, 1.0))
+                estado["ref"] = (g_n, np.array([np.cos(incl) * np.cos(dec),
+                                                np.cos(incl) * np.sin(dec), np.sin(incl)]))
         for top, m in copia.items():
-            if m is None or m is vistos[top]:
-                continue                             # nada nuevo: no redibujar
-            vistos[top] = m
-            paneles[top].actualizar(*FUENTES[top][2](m))
+            nuevo = m is not None and m is not vistos[top]
+            if nuevo:
+                vistos[top] = m
+                angulos[top] = FUENTES[top][2](m)
+            if angulos[top] is not None and (nuevo or hay_vec_nuevo):
+                paneles[top].actualizar(*angulos[top], vectores=estado["vec"],
+                                        referencias=estado["ref"])
 
     timer = QtCore.QTimer()
     timer.timeout.connect(refrescar)

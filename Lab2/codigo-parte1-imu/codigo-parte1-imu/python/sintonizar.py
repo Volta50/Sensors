@@ -3,11 +3,11 @@
 sintonizar.py — Sliders para cambiar Q y R del filtro de Kalman EN VIVO,
 sin volver a cargar el firmware.
 
-    Q = diag(q_η, q_η, q_η, q_b, q_b, q_b)      R = diag(r_φ, r_θ, r_ψ)
+    Q = diag(q_η, q_η, q_ψ, q_b, q_b, q_b)      R = diag(r_φ, r_θ, r_ψ)
 
 Cada slider se mueve en escala logarítmica (las varianzas cambian en órdenes de
 magnitud). Al moverlo se envía a la ESP32, a través del puente, un comando de
-texto "Q <q_eta> <q_b>" o "R <r_phi> <r_theta> <r_psi>". La ESP32 responde con los
+texto "Q <q_eta> <q_b> <q_psi>" o "R <r_phi> <r_theta> <r_psi>". La ESP32 responde con los
 valores que quedó usando, y se muestran abajo como "ESP32:".
 
     python sintonizar.py        (con el puente o el simulador corriendo)
@@ -20,6 +20,8 @@ Guía rápida:
   - q_η más grande  → confía menos en el giróscopo: sigue más al acelerómetro.
   - r más grande    → confía menos en el acelerómetro: más suave, más lento.
   - Lo que importa es la relación q_η / r, no cada valor por separado.
+  - q_ψ más grande  → el yaw sigue más al magnetómetro; compensa el error del
+    modelo T ≈ I al girar con la placa inclinada (más ruido en ψ).
   - q_b más grande  → el sesgo estimado se adapta más rápido (y es más ruidoso).
   - r_ψ más grande  → el yaw sigue menos al magnetómetro (más inmune a
     perturbaciones magnéticas, pero corrige la deriva más despacio).
@@ -36,11 +38,12 @@ from myoki import firmware, red
 
 # Valores de diseño: los que tiene el firmware
 _fw = firmware.leer()
-DISENO = dict(q_eta=_fw["Q_ETA"], q_b=_fw["Q_B"], r_phi=_fw["R_PHI"],
+DISENO = dict(q_eta=_fw["Q_ETA"], q_psi=_fw.get("Q_PSI", _fw["Q_ETA"]), q_b=_fw["Q_B"], r_phi=_fw["R_PHI"],
               r_theta=_fw["R_THETA"], r_psi=_fw["R_PSI"])
 # (nombre, etiqueta, log10 mínimo, log10 máximo)
 SLIDERS = [
     ("q_eta",   r"$q_\eta$ [rad²]",        -14, -4),
+    ("q_psi",   r"$q_\psi$ [rad²]",        -14, -4),
     ("q_b",     r"$q_b$ [(rad/s)²]",       -18, -8),
     ("r_phi",   r"$r_\phi$ [rad²]",         -8, -1),
     ("r_theta", r"$r_\theta$ [rad²]",       -8, -1),
@@ -70,16 +73,16 @@ def main():
         while True:
             _, c = red.recibir(sub)
             confirmado["txt"] = ("ESP32:  " + "   ".join(
-                f"{k}={c[k]:.2e}" for k in ("q_eta", "q_b", "r_phi", "r_theta", "r_psi") if k in c))
+                f"{k}={c[k]:.2e}" for k in ("q_eta", "q_psi", "q_b", "r_phi", "r_theta", "r_psi") if k in c))
 
     threading.Thread(target=escuchar, daemon=True).start()
 
     # --- ventana -------------------------------------------------------------
-    fig = plt.figure(figsize=(8.5, 4.8))
+    fig = plt.figure(figsize=(8.5, 5.4))
     fig.suptitle("Sintonización de Q y R en vivo")
     sliders = {}
     for i, (nombre, etiqueta, lo, hi) in enumerate(SLIDERS):
-        eje = fig.add_axes([0.20, 0.82 - 0.11 * i, 0.55, 0.05])
+        eje = fig.add_axes([0.20, 0.84 - 0.095 * i, 0.55, 0.045])
         s = Slider(eje, etiqueta, lo, hi, valinit=math.log10(DISENO[nombre]))
         s.valtext.set_text(f"{DISENO[nombre]:.2e}")
         sliders[nombre] = s
@@ -104,7 +107,7 @@ def main():
 
     def tic():
         if "Q" in pendiente:
-            enviar(f"Q {valor('q_eta'):.4e} {valor('q_b'):.4e}")
+            enviar(f"Q {valor('q_eta'):.4e} {valor('q_b'):.4e} {valor('q_psi'):.4e}")
         if "R" in pendiente:
             enviar(f"R {valor('r_phi'):.4e} {valor('r_theta'):.4e} {valor('r_psi'):.4e}")
         pendiente.clear()

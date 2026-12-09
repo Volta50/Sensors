@@ -20,10 +20,18 @@ def leer(ruta=FIRMWARE):
             for m in re.finditer(rf"^#define\s+(\w+)\s+({_NUM})f?\b", texto, re.M)}
 
 
-def leer_matriz(nombre, ruta=FIRMWARE):
-    """`const float NOMBRE[3][3] = {...}` → lista de 9 números (por filas)."""
+def _sin_comentarios(ruta):
+    """Texto del firmware sin comentarios: así una versión vieja comentada
+    (`//const float MAG_OFFSET[3] = ...`) no se toma por la vigente."""
     with open(ruta, encoding="utf-8") as f:
         texto = f.read()
+    texto = re.sub(r"/\*.*?\*/", "", texto, flags=re.S)
+    return re.sub(r"//[^\n]*", "", texto)
+
+
+def leer_matriz(nombre, ruta=FIRMWARE):
+    """`const float NOMBRE[3][3] = {...}` → lista de 9 números (por filas)."""
+    texto = _sin_comentarios(ruta)
     m = re.search(rf"const float\s+{nombre}\s*\[3\]\s*\[3\]\s*=\s*\{{(.*?)\}};", texto, re.S)
     if not m:
         raise SystemExit(f"No encontré {nombre} en el firmware")
@@ -32,8 +40,7 @@ def leer_matriz(nombre, ruta=FIRMWARE):
 
 def leer_arreglo(nombre, ruta=FIRMWARE):
     """`const float NOMBRE[n] = {...}` → lista de números."""
-    with open(ruta, encoding="utf-8") as f:
-        texto = f.read()
+    texto = _sin_comentarios(ruta)
     m = re.search(rf"const float\s+{nombre}\s*\[\d+\]\s*=\s*\{{(.*?)\}};", texto, re.S)
     if not m:
         raise SystemExit(f"No encontré {nombre} en el firmware")

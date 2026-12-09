@@ -156,7 +156,7 @@ python iniciar.py qr           # o: python sintonizar.py con el puente corriendo
 ```
 
 Los sliders arrancan en los valores del firmware y van en escala logarítmica.
-Al moverlo, el puente envía a la ESP32 `Q <q_eta> <q_b>` o
+Al moverlo, el puente envía a la ESP32 `Q <q_eta> <q_b> <q_psi>` o
 `R <r_phi> <r_theta> <r_psi>` por el UART, y la ESP32 responde con los valores
 que quedó usando (línea `# CFG ...`, tópico `cfg/kf`; `grabar.py` lo guarda en
 `cfg_kf.csv` con el instante del cambio). Sólo cambia Q o R: x̂ y P siguen
@@ -165,6 +165,8 @@ desde donde estaban.
 * Subir q_η o bajar r: el Kalman sigue más a la medición (más rápido, más ruidoso).
 * Bajar q_η o subir r: confía más en el giróscopo (más suave, tarda más en corregir).
 * Lo que cuenta es la relación q_η / r.
+* q_ψ (Q[2][2]) va aparte de q_η: el error del modelo T ≈ I al girar con la
+  placa inclinada se nota sobre todo en ψ, que sólo corrige el magnetómetro.
 
 Los cambios se pierden al reiniciar la ESP32: cuando encuentre buenos valores,
 escríbalos en los `#define` del firmware.

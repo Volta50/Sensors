@@ -50,22 +50,49 @@
 // Ponga 0 para ver la deriva con el giróscopo totalmente crudo.
 #define GYRO_SOLO_RESTA_SESGO 1
 
+// Modelo de predicción del Kalman:
+// 0 = el del enunciado, η_{k+1} = η_k + Δt (ω − b)  (T ≈ I; sólo vale casi plano)
+// 1 = cinemática completa η̇ = T(φ, θ)(ω − b) (EKF, kf_predecir_T): no deriva
+//     al girar con la placa inclinada. Ver kalman_myoki.h.
+#define MODELO_T_COMPLETA 0
+
 // ------------------- Matrices de covarianza Q y R ---------------------------
-// Q = diag(q_η, q_η, q_η, q_b, q_b, q_b): varianzas POR PASO (Δt = 1 ms) de
+// Q = diag(q_η, q_η, q_ψ, q_b, q_b, q_b): varianzas POR PASO (Δt = 1 ms) de
 // w_η (error del modelo T ≈ I e integración) y de w_b (caminata del sesgo).
 // Valores propuestos en la memoria de diseño (±15°, 30 °/s; TCO del sesgo).
 // Ruido del giróscopo medido en reposo (118 s): σ ≈ 0,16–0,21 °/s por eje →
 // (σ·Δt)² ≈ 1e-11 rad² por paso, despreciable frente a Q_ETA (lo confirma).
 // Son los valores de arranque: se pueden cambiar en vivo con sintonizar.py.
-#define Q_ETA            2e-8f      // [rad²]
-#define Q_B              5e-12f     // [(rad/s)²]
+#define Q_ETA            2e-8f      // [rad²]  (φ y θ)
+// q_ψ > q_η: el error del modelo T ≈ I es mucho mayor en ψ que en φ, θ al
+// girar con la placa inclinada (ψ̇ = (q sφ + r cφ)/cθ ≠ r), y φ, θ los corrige
+// el acelerómetro a 1 kHz mientras ψ sólo el magnetómetro a 50 Hz. Con 10·q_η
+// el error ψ_kf − ψ_mag bajó de 10,9° a 5,1° rms en datos/20261209_013527
+// (filtro reproducido sobre la grabación), a cambio de algo más de ruido.
+#define Q_PSI            2e-7f      // [rad²]  (ψ)
+#define Q_B             5e-12f     // [(rad/s)²]
 // R = diag(r_φ, r_θ, r_ψ): varianza de φ_acc, θ_acc y ψ_mag medida con la IMU
 // quieta (python grabar.py 60 y luego analizar_R.py, que puede escribirlas
 // aquí; al final de cada línea queda la grabación de donde salieron).
 // Correlación entre φ_acc y θ_acc baja → R diagonal. (Hoja de datos: 2,7e-5.)
-#define R_PHI            1.890e-05f  // [rad²] datos/20261208_190048
-#define R_THETA          1.736e-05f  // [rad²] datos/20261208_190048
-#define R_PSI            1.021e-03f  // [rad²] datos/20261208_190048
+#define R_PHI            1.984e-05f  // [rad²] datos/20261209_003407
+#define R_THETA          1.810e-05f  // [rad²] datos/20261209_003407
+#define R_PSI            7.475e-04f  // [rad²] datos/20261209_003407
+
+// Validación del acelerómetro (R adaptativa). φ_acc, θ_acc sólo valen si el
+// acelerómetro mide sólo la gravedad. Con movimiento (aceleración lineal,
+// centrípeta) |f| se aleja de su valor en reposo y esas mediciones están
+// sesgadas: si se usan con la R de reposo arrastran φ, θ y, peor, los SESGOS
+// b, que luego tardan minutos en volver (en datos/20261209_014925 el Kalman
+// tenía b ≈ −7…−10 °/s con un sesgo real de ≈ −1…0 °/s). En cada paso:
+//     R_φ,θ ← R_φ,θ · (1 + ACC_GANANCIA · (e / ACC_TOL)²),   e = | |f|/|f0| − 1 |
+// con |f0| la norma medida en la calibración del arranque (así no depende de
+// la escala del acelerómetro, que aún no está calibrada: mide ≈ 0,88 g).
+// Reproducido sobre esa grabación: b queda en su valor real y ψ_kf − ψ_mag
+// baja de 12,3° a 5,3° rms. 0 = desactivada (R fija, como en el enunciado).
+#define VALIDAR_ACEL     1
+#define ACC_TOL          0.05f      // desviación relativa de |f| "de referencia"
+#define ACC_GANANCIA     100.0f     // con e = ACC_TOL, R crece 101 veces
 
 // --------------------- Montaje: marco sensor → cuerpo -----------------------
 // La BMI160 entrega sus datos en su marco {s} (ejes impresos en la placa).
@@ -76,7 +103,10 @@
 //     x_b (adelante) = y_s,   y_b (derecha) = x_s,   z_b (abajo) = −z_s.
 // (Con la flecha x hacia adelante sería x_b = x_s, y_b = −y_s, z_b = −z_s.)
 // La MISMA matriz C_bs se aplica al acelerómetro y al giróscopo.
-// Verificado con la prueba del README (inclinar y girar).
+// OJO: C_bs debe ser una ROTACIÓN (det = +1). Si se invierte un solo eje
+// (det = −1) es una reflexión: el acelerómetro (vector) y el giróscopo
+// (pseudovector, ω) quedan girando en sentidos OPUESTOS. Para cambiar el
+// signo de un eje hay que cambiar también el de otro.
 const float C_BS[3][3] = {
   {  0,  1,  0 },
   {  1,  0,  0 },
@@ -87,6 +117,12 @@ const float C_BS[3][3] = {
 #define USAR_MAG         1          // 0 = ignorar el magnetómetro (parte 1)
 #define MLX_ADDR         0x0C
 #define MAG_DIV          20         // se lee 1 de cada 20 muestras → 50 Hz
+#define FASE_MAG_SM      3          // iteración (k % MAG_DIV) en que se inicia la medición
+#define FASE_MAG_RM      2          // iteración en que se lee (19 ms después de iniciarla)
+static_assert(MAG_DIV % DECIMACION == 0 && FASE_MAG_RM % DECIMACION != 0 && FASE_MAG_SM % DECIMACION != 0,
+              "las fases del MLX no deben coincidir con el envío de la trama (k % DECIMACION == 0)");
+static_assert((FASE_MAG_SM + MAG_DIV - 1) % MAG_DIV == FASE_MAG_RM,
+              "RM debe ir MAG_DIV − 1 iteraciones después de SM (tiempo para convertir)");
 // Configuración (hoja de datos MLX90393, registros 0 y 2):
 //   HALLCONF = 0xC, GAIN_SEL = 7, RES_XYZ = 0 → 0,150 µT/LSB en x, y y
 //   0,242 µT/LSB en z (rango de sobra para el campo terrestre, ~30 µT).
@@ -106,26 +142,34 @@ const float C_BS[3][3] = {
 //   Horizontal (probado girando): con x_b = y_m, y_b = x_m el norte quedaba a
 //   180° del de la brújula del teléfono → x_b = −y_m, y_b = −x_m. (Con
 //   y_b = −x_m ψ_mag giraba al revés que ψ.)
-//   Vertical (probado con la inclinación del campo en reposo): con z_b = −z_m
-//   el campo calibrado salía 32° hacia ARRIBA; en Colombia apunta ≈ 30° hacia
-//   ABAJO (+z en NED) → z_b = +z_m. Un z al revés no se nota con la placa plana,
-//   pero daña la compensación de inclinación (23)–(24) al inclinarla.
-//   (La matriz queda con det = −1: los ejes del MLX no coinciden con los del
-//   módulo como en la BMI160; lo que importa es el resultado medido.)
+//   Vertical: z_b = −z_m. Verificado con datos/20261209_012258 (placa
+//   inclinada en varias posturas, ya sin protoboard): el ángulo entre m y la
+//   gravedad queda constante en +25,8° ± 3,6° (abajo, como debe ser en
+//   Colombia) y ψ_mag − ψ_gyro baja de σ = 35,6° (con z_b = +z_m) a 5,2°.
+//   (La prueba anterior, que daba z_b = +z_m, se hizo con la protoboard
+//   magnetizando el sensor y con la calibración de z mal.) Un z al revés no se
+//   nota con la placa plana, pero daña la compensación de inclinación
+//   (23)–(24): ψ_mag se mueve al inclinar y el Kalman lo sigue ("deriva").
+//   det(C_MS) = +1, como debe ser una rotación entre dos marcos derechos.
 const float C_MS[3][3] = {
   {  0, -1,  0 },
   { -1,  0,  0 },
-  {  0,  0,  1 },
+  {  0,  0, -1 },
 };
 
 // Calibración de hierro duro (offset) y suave (escala por eje), en {b}.
 // m_cal = (m_b − MAG_OFFSET) · MAG_ESCALA. Los calcula (y puede escribir) calibrar_mag.py.
 // Si se cambia C_MS hay que volver a calibrar (o transformar estos valores).
-// Calibración de las 18:59 con z_b = −z_m; aquí ya con el signo de z cambiado.
-const float MAG_OFFSET[3] = { -6.9f, 55.575f, 46.827f };    // [µT] calibración 2026-12-08 19:42
-const float MAG_ESCALA[3] = { 0.95765f, 1.1524f, 0.9191f };  // calibración 2026-12-08 19:42
+// Calibración del debugger (hecha con z_b = +z_m); aquí con el signo de z
+// cambiado para z_b = −z_m (escala igual).
+//const float MAG_OFFSET[3] = { -6.9f, 55.575f, 46.827f };    // [µT] calibración 2026-12-08 19:42
+//const float MAG_ESCALA[3] = { 0.95765f, 1.1524f, 0.9191f };  // calibración 2026-12-08 19:42
+const float MAG_OFFSET[3] = { -11.25f, 24.75f, -30.13f };   // [µT] debug_mlx90393
+const float MAG_ESCALA[3] = { 1.0241f, 0.99848f, 0.97848f };  // debug_mlx90393
 // Declinación magnética local δ (NOAA). 0 = rumbo respecto al norte magnético.
-#define DECLINACION_DEG  0.0f
+// Bogotá (4°36'24" N, 74°4'18" W), WMMHR-2025, 2026-12-09: 8°51' W ± 0°19'.
+// Este = positivo, oeste = negativo: −(8 + 51/60) = −8,85°.
+#define DECLINACION_DEG  -8.85f
 
 // Escalas: rango ±4 g (8192 LSB/g) y ±1000 °/s (32,8 LSB/(°/s)), hoja de datos
 // §2.11.12 y §2.11.14. Rangos holgados para "movimientos bruscos".
@@ -159,7 +203,7 @@ const float MAG_ESCALA[3] = { 0.95765f, 1.1524f, 0.9191f };  // calibración 202
 struct __attribute__((packed)) Payload {
   uint32_t k;            // número de muestra del filtro (cuenta a 1 kHz)
   uint32_t t_us;         // micros() al inicio de la muestra
-  uint16_t loop_us;      // tiempo de cómputo de la iteración (lectura + KF)
+  uint16_t loop_us;      // máx. tiempo de cómputo (lectura + KF) desde la trama anterior
   uint16_t overruns;     // veces que una iteración se pasó de 1 ms
   uint16_t err_i2c;      // lecturas I2C fallidas
   float    f_b[3];       // acelerómetro en {b} [g]  (fuerza específica)
@@ -188,9 +232,11 @@ KalmanMyoki kf;                   // Kalman completo: acelerómetro + giróscopo
 KalmanMyoki kf_imu;               // mismo filtro sin magnetómetro (sólo acc + gyro), para comparar
 float eta_gyro[3] = {0, 0, 0};    // estimación sólo giróscopo
 float b0[3]       = {0, 0, 0};    // sesgo del giróscopo medido al arrancar
+float norma_f0    = 1.0f;         // |f| en reposo medida al arrancar [g]
 float f_b[3], w_b[3];             // última lectura válida en {b}
 uint32_t k_muestra = 0, t_siguiente = 0;
 uint16_t overruns = 0, err_i2c = 0, loop_us = 0;
+uint16_t loop_us_max = 0;         // máximo de loop_us desde la última trama
 bool  mag_presente = false, mag_pendiente = false;
 bool  mag_nuevo_trama = false;
 float m_b[3] = {0, 0, 0};          // último dato del magnetómetro en {b} [µT]
@@ -340,14 +386,14 @@ void z_desde_acel(const float fb[3], float z[2]) {
 // ------------------ Sintonización en vivo de Q y R (UART RX) -----------------
 // Comandos de texto terminados en '\n' (los envía sintonizar.py a través
 // del puente):
-//    Q <q_eta> <q_b>          ej. "Q 2e-8 5e-12"
+//    Q <q_eta> <q_b> [q_psi]  ej. "Q 2e-8 5e-12 2e-7" (sin q_psi no lo cambia)
 //    R <r_phi> <r_theta> [r_psi]   ej. "R 1.987e-5 1.785e-5 3e-4"
 //    ?                        sólo reporta los valores actuales
 // Responde con una línea "# CFG ..." que el puente reenvía en ZeroMQ.
 // Sólo cambia la diagonal de Q o R: x̂ y P siguen como estaban.
 void reportar_cfg() {
-  Serial.printf("# CFG q_eta=%.4e q_b=%.4e r_phi=%.4e r_theta=%.4e r_psi=%.4e\n",
-                kf.Q[0][0], kf.Q[3][3], kf.R[0][0], kf.R[1][1], kf.R[2][2]);
+  Serial.printf("# CFG q_eta=%.4e q_psi=%.4e q_b=%.4e r_phi=%.4e r_theta=%.4e r_psi=%.4e\n",
+                kf.Q[0][0], kf.Q[2][2], kf.Q[3][3], kf.R[0][0], kf.R[1][1], kf.R[2][2]);
 }
 
 bool valor_valido(float v) { return isfinite(v) && v > 0.0f; }
@@ -360,17 +406,16 @@ void procesar_comando(char* linea) {
   float a = strtof(linea + 1, &fin);
   float b = strtof(fin, &fin);
   char* fin3;
-  float c3 = strtof(fin, &fin3);                         // r_psi (opcional)
+  float c3 = strtof(fin, &fin3);                         // q_psi o r_psi (opcional)
   bool hay_c3 = (fin3 != fin);
   if (!valor_valido(a) || !valor_valido(b) || (hay_c3 && !valor_valido(c3))) {
     Serial.printf("# CFG error: comando no valido '%s'\n", linea);
     return;
   }
   if (c == 'Q') {
-    for (int i = 0; i < 3; i++) {
-      kf.Q[i][i] = kf_imu.Q[i][i] = a;
-      kf.Q[i + 3][i + 3] = kf_imu.Q[i + 3][i + 3] = b;
-    }
+    for (int i = 0; i < 2; i++) kf.Q[i][i] = kf_imu.Q[i][i] = a;
+    for (int i = 3; i < 6; i++) kf.Q[i][i] = kf_imu.Q[i][i] = b;
+    if (hay_c3) kf.Q[2][2] = kf_imu.Q[2][2] = c3;
   } else {
     kf.R[0][0] = kf_imu.R[0][0] = a;
     kf.R[1][1] = kf_imu.R[1][1] = b;
@@ -435,6 +480,8 @@ void setup() {
   if (n_ok == 0) n_ok = 1;
   float f0[3];
   for (int j = 0; j < 3; j++) { b0[j] = sw[j] / n_ok; f0[j] = sf[j] / n_ok; }
+  norma_f0 = sqrtf(f0[0] * f0[0] + f0[1] * f0[1] + f0[2] * f0[2]);
+  if (norma_f0 < 0.5f || norma_f0 > 1.5f) norma_f0 = 1.0f;   // lectura absurda: usar 1 g
   float z0[2];
   z_desde_acel(f0, z0);
   Serial.printf("# Sesgo giro b0 = [%.5f %.5f %.5f] rad/s ; phi0=%.2f theta0=%.2f deg ; |f|=%.3f g\n",
@@ -464,7 +511,7 @@ void setup() {
   }
 
   // ---- Kalman: matrices y condición inicial x̂_0, P_0 -----------------------
-  kf_init(kf, DT, Q_ETA, Q_B, R_PHI, R_THETA, R_PSI);
+  kf_init(kf, DT, Q_ETA, Q_PSI, Q_B, R_PHI, R_THETA, R_PSI);
   float x0[6]  = { z0[0], z0[1], psi0, b0[0], b0[1], b0[2] };
   // P_0: σ_φ,θ ≈ 2° (1,2e-3 rad²), ψ: r_ψ con magnetómetro o ≈0 sin él,
   //      σ_b ≈ 0,1 °/s (3e-6 (rad/s)²) tras la calibración.
@@ -473,7 +520,7 @@ void setup() {
   // El Kalman sin magnetómetro arranca igual (mismo ψ_0) para poder compararlos;
   // su ψ no es observable, así que P_ψψ arranca en ≈ 0 y crece.
   float p0_imu[6] = { 1.2e-3f, 1.2e-3f, 1e-8f, 3e-6f, 3e-6f, 3e-6f };
-  kf_init(kf_imu, DT, Q_ETA, Q_B, R_PHI, R_THETA, R_PSI);
+  kf_init(kf_imu, DT, Q_ETA, Q_PSI, Q_B, R_PHI, R_THETA, R_PSI);
   kf_set_x0(kf_imu, x0, p0_imu);
   eta_gyro[0] = z0[0]; eta_gyro[1] = z0[1]; eta_gyro[2] = psi0;
   f_b[0] = f0[0]; f_b[1] = f0[1]; f_b[2] = f0[2];
@@ -497,18 +544,27 @@ void loop() {
   if (!bmi160_leer(f_b, w_b)) err_i2c++;
 
   // ---- c) PREDICCIÓN: x̂⁻ = F x̂ + G u,  P⁻ = F P F^T + Q,  con u_k = ω_b ---
+#if MODELO_T_COMPLETA
+  kf_predecir_T(kf, w_b, DT);
+  kf_predecir_T(kf_imu, w_b, DT);
+#else
   kf_predecir(kf, w_b);
   kf_predecir(kf_imu, w_b);
+#endif
 
   // ---- d) Magnetómetro a 50 Hz, repartido en dos iteraciones ---------------
-  //   fase 1: SM (iniciar medición)   fase 0: RM (leer la medición de hace 19 ms)
+  //   fase 3: SM (iniciar medición)   fase 2: RM (leer la medición de hace 19 ms)
+  //   Las fases 2 y 3 no son múltiplos de DECIMACION (5): así la lectura del MLX
+  //   y la corrección con m = 3 no caen en la misma iteración que el envío de
+  //   la trama UART (con las fases 0/1 coincidían y el lazo pasaba de 1 ms una
+  //   vez por ciclo del magnetómetro: ~47 overruns por segundo).
   bool mag_nuevo = false;
   if (mag_presente) {
     uint32_t fase = k_muestra % MAG_DIV;
-    if (fase == 0 && mag_pendiente) {
+    if (fase == FASE_MAG_RM && mag_pendiente) {
       if (mlx_leer_medicion(m_b)) mag_nuevo = true; else err_i2c++;
       mag_pendiente = false;
-    } else if (fase == 1) {
+    } else if (fase == FASE_MAG_SM) {
       mag_pendiente = mlx_iniciar_medicion();
       if (!mag_pendiente) err_i2c++;
     }
@@ -526,8 +582,21 @@ void loop() {
     z[2] = psi_mag;
     m = 3;
   }
+#if VALIDAR_ACEL
+  // R adaptativa para φ_acc, θ_acc (ver VALIDAR_ACEL): se escala sólo en este
+  // paso y se restaura, para no perder lo que haya puesto sintonizar.py.
+  float e_f = fabsf(sqrtf(f_b[0] * f_b[0] + f_b[1] * f_b[1] + f_b[2] * f_b[2]) / norma_f0 - 1.0f) / ACC_TOL;
+  float escala_r = 1.0f + ACC_GANANCIA * e_f * e_f;
+  float r_kf[2] = { kf.R[0][0], kf.R[1][1] }, r_imu[2] = { kf_imu.R[0][0], kf_imu.R[1][1] };
+  kf.R[0][0] *= escala_r;     kf.R[1][1] *= escala_r;
+  kf_imu.R[0][0] *= escala_r; kf_imu.R[1][1] *= escala_r;
+#endif
   kf_corregir(kf, z, m);
   kf_corregir(kf_imu, z, 2);           // siempre sólo con el acelerómetro
+#if VALIDAR_ACEL
+  kf.R[0][0] = r_kf[0];      kf.R[1][1] = r_kf[1];
+  kf_imu.R[0][0] = r_imu[0]; kf_imu.R[1][1] = r_imu[1];
+#endif
 
   // ---- f) Estimaciones de comparación ---------------------------------------
   // Sólo giróscopo: η_{k+1} = η_k + Δt (ω_k − b0)  (misma aproximación T ≈ I)
@@ -543,6 +612,7 @@ void loop() {
   // Sólo acelerómetro: z[0], z[1]. Sólo magnetómetro: psi_mag.
 
   loop_us = (uint16_t)(micros() - t0);
+  if (loop_us > loop_us_max) loop_us_max = loop_us;
 
   // ---- g) Envío decimado por UART ------------------------------------------
   if (k_muestra % DECIMACION == 0) {
@@ -557,7 +627,10 @@ void loop() {
     tr.sync[0] = 0xAA; tr.sync[1] = 0x55; tr.len = sizeof(Payload);
     Payload& p = tr.p;
     p.k = k_muestra; p.t_us = t0;
-    p.loop_us = loop_us; p.overruns = overruns; p.err_i2c = err_i2c;
+    // máximo desde la trama anterior: así se ven también las iteraciones del
+    // magnetómetro (fases 2 y 3), que nunca coinciden con el envío
+    p.loop_us = loop_us_max; loop_us_max = 0;
+    p.overruns = overruns; p.err_i2c = err_i2c;
     for (int j = 0; j < 3; j++) { p.f_b[j] = f_b[j]; p.w_b[j] = w_b[j]; p.eta_gyro[j] = eta_gyro[j]; }
     for (int j = 0; j < 6; j++) { p.x[j] = kf.x[j]; p.P_diag[j] = kf.P[j][j]; }
     p.z_acc[0] = z[0]; p.z_acc[1] = z[1];
