@@ -1,0 +1,8 @@
+pyserial>=3.5
+pyzmq>=25
+numpy>=1.24
+matplotlib>=3.7
+# aviones 3D (ver_avion.py)
+pyqtgraph>=0.13
+PyQt6
+PyOpenGL
