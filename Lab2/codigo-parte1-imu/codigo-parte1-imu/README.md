@@ -35,18 +35,17 @@ Scripts de `python/` (todos se corren sin argumentos; `-h` muestra las opciones)
 | | `ver_avion.py` | Un avión de papel 3D por estimación: sólo acc, sólo gyro, sólo mag, Kalman acc + gyro y Kalman completo |
 | | `sintonizar.py` | Sliders para cambiar **Q** y **R** en vivo |
 | Grabar | `grabar.py` | Guarda todos los tópicos en CSV |
-| Analizar | `analizar_R.py` | **R** a partir de una grabación quieta (ofrece escribirla en el firmware) |
-| | `analizar_allan.py` | Desviación de Allan e histograma (figuras de la memoria) |
+| Analizar | `reposo.py` | Graba con la IMU quieta y calcula **R**, Allan e histograma (ofrece escribir R en el firmware) |
 | | `calibrar_mag.py` | Calibración de hierro duro y suave (ofrece escribirla en el firmware) |
 | Común | `myoki/` | Protocolo, red, puerto serie, rutas, lectura/escritura del firmware, modelo del avión |
 
 Los valores de Q, R y la calibración viven **sólo en el firmware**: el
-sintonizador y el simulador los leen de ahí, y `analizar_R.py` y
+sintonizador y el simulador los leen de ahí, y `reposo.py` y
 `calibrar_mag.py` los pueden escribir (preguntan antes). Después de escribir
 hay que volver a cargar el firmware.
 
 Los análisis usan solos la **última grabación** de `datos/`; para otra, se pasa
-su nombre: `python analizar_R.py 20261208_180733`.
+su nombre: `python reposo.py 20261208_180733`.
 
 ---
 
@@ -136,18 +135,19 @@ los signos de `C_BS`. Lo importante es que giróscopo y acelerómetro coincidan.
 ## Paso 7. Medir R (actividad de la sección 5.1)
 
 ```bash
-python grabar.py 60            # IMU quieta sobre la mesa
-python analizar_R.py           # usa esa grabación; --grafica para ver series e histogramas
+python reposo.py               # IMU quieta sobre la mesa: graba 60 s y analiza
+python reposo.py ultima        # vuelve a analizar la última grabación
 ```
 
 Imprime la varianza de φ_acc, θ_acc y ψ_mag, la compara con la del firmware y
-pregunta si la escribe ahí. Al final de cada `#define` queda anotada la
+pregunta si la escribe ahí. También guarda la desviación de Allan
+(`fig_allan`) y el histograma (`fig_histograma_acc`) en la carpeta de la grabación. Al final de cada `#define` queda anotada la
 grabación de donde salió. Si cambia `C_BS`, vuelva a medir: al intercambiar
 ejes también se intercambian r_φ y r_θ.
 
 La memoria usa la grabación `20261208_001422` (118 s): r_φ = 1,987e-5 y
-r_θ = 1,785e-5 rad². Sus figuras de Allan e histograma se rehacen con
-`python analizar_allan.py`.
+r_θ = 1,785e-5 rad². Sus figuras de Allan e histograma se rehacen en `lab_docs/images` con
+`python reposo.py 20261208_001422`.
 
 ## Paso 7b. Sintonizar Q y R en vivo
 
@@ -209,7 +209,7 @@ ejes no coinciden con los que marca el módulo. `C_MS` es `x_b = −y_m`,
 
 * x e y: con `C_MS = C_BS` el norte quedaba a 180° del de la brújula.
 * z: con `z_b = −z_m` el campo en reposo salía unos 30° hacia **arriba**; en
-  Colombia apunta unos 30° hacia **abajo**. `analizar_R.py` revisa esto solo
+  Colombia apunta unos 30° hacia **abajo**. `reposo.py` revisa esto solo
   (imprime la inclinación del campo). Un z al revés no se nota con la placa
   plana, pero con 20° de inclinación ψ_mag se equivoca hasta 21°.
 
@@ -242,7 +242,7 @@ Sin la placa: `python simulador.py calibracion` y luego `python calibrar_mag.py`
 
 ### Paso 12. Medir r_ψ y la declinación
 
-* Con todo quieto, `python grabar.py 60` y `python analizar_R.py`: también da r_ψ.
+* Con todo quieto, `python reposo.py`: también da r_ψ.
 * Busque la declinación magnética de su ciudad en el calculador de la NOAA y
   póngala en `DECLINACION_DEG` (0 = rumbo respecto al norte magnético).
 * r_ψ también se puede ajustar en vivo con `sintonizar.py`.
@@ -284,8 +284,8 @@ Sin la placa: `python simulador.py calibracion` y luego `python calibrar_mag.py`
 * Observación (21)–(22): **z**_k = [φ_acc θ_acc]ᵀ con (19)–(20) aplicadas a
   **g**_b = −**f**_b, y H = [[1 0 0 0 0 0],[0 1 0 0 0 0]]; con dato del
   magnetómetro se agrega ψ_mag y la fila [0 0 1 0 0 0].
-* **Q** = diag(2e-8, 2e-8, 2e-8, 5e-12, 5e-12, 5e-12) (varianzas por paso: rad² y (rad/s)²).
-* **R** = diag(r_φ, r_θ, r_ψ), medida con `analizar_R.py` (valores en el firmware).
+* **Q** = diag(2.7e-9, 2.7e-9, 2e-7, 5e-12, 5e-12, 5e-12) (varianzas por paso: rad² y (rad/s)²).
+* **R** = diag(r_φ, r_θ, r_ψ), medida con `reposo.py` (valores en el firmware).
 * Condición inicial: φ₀, θ₀ del acelerómetro promediado 2 s; ψ₀ del
   magnetómetro (0 si no hay); **b**₀ = promedio del giróscopo en esos 2 s.
 

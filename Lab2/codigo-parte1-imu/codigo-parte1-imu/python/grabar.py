@@ -4,7 +4,9 @@ grabar.py — Guarda todos los tópicos en CSV (uno por tópico) en
 datos/AAAAMMDD_HHMMSS/.
 
     python grabar.py            hasta Ctrl+C
-    python grabar.py 60         60 s (p. ej. con la IMU quieta, para analizar_R.py)
+    python grabar.py 60         60 s
+
+Para medir R con la IMU quieta use reposo.py, que graba y analiza.
 
 Los scripts de análisis usan solos la última grabación.
 """
@@ -45,25 +47,21 @@ def guardar_config(carpeta):
         json.dump(cfg, f, indent=1)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("segundos", nargs="?", type=float, default=0, help="duración (0 = hasta Ctrl+C)")
-    ap.add_argument("--host", default="localhost", help="IP del PC del puente")
-    args = ap.parse_args()
-
+def grabar(segundos=0, host="localhost"):
+    """Graba todos los tópicos durante `segundos` (0 = hasta Ctrl+C). Devuelve
+    la carpeta, o None si no llegó nada."""
     carpeta = os.path.join(DATOS, time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(carpeta, exist_ok=True)
     guardar_config(carpeta)
-    sub = red.suscriptor(args.host, hwm=100000, timeout_ms=500)
+    sub = red.suscriptor(host, hwm=100000, timeout_ms=500)
 
     archivos, escritores, cuenta = {}, {}, {}
-    hasta = f"{args.segundos:.0f} s" if args.segundos else "Ctrl+C para terminar"
+    hasta = f"{segundos:.0f} s" if segundos else "Ctrl+C para terminar"
     print(f"[grabar] guardando en {relativa(carpeta)}/  ({hasta})")
     t0 = ultimo_aviso = time.time()
     avisado = False
     try:
-        while not args.segundos or time.time() - t0 < args.segundos:
+        while not segundos or time.time() - t0 < segundos:
             if time.time() - ultimo_aviso >= 10:
                 ultimo_aviso = time.time()
                 print(f"  {time.time() - t0:4.0f} s, {cuenta.get('imu/raw', 0)} muestras")
@@ -92,6 +90,17 @@ def main():
             for f in os.listdir(carpeta):
                 os.remove(os.path.join(carpeta, f))
             os.rmdir(carpeta)
+            return None
+    return carpeta
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("segundos", nargs="?", type=float, default=0, help="duración (0 = hasta Ctrl+C)")
+    ap.add_argument("--host", default="localhost", help="IP del PC del puente")
+    args = ap.parse_args()
+    grabar(args.segundos, args.host)
 
 
 if __name__ == "__main__":

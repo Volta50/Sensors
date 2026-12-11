@@ -63,16 +63,20 @@
 // Ruido del giróscopo medido en reposo (118 s): σ ≈ 0,16–0,21 °/s por eje →
 // (σ·Δt)² ≈ 1e-11 rad² por paso, despreciable frente a Q_ETA (lo confirma).
 // Son los valores de arranque: se pueden cambiar en vivo con sintonizar.py.
-#define Q_ETA            2e-8f      // [rad²]  (φ y θ)
+// q_η: 2e-8 es el peor caso (15° y 30 °/s sostenidos). En operación el
+// error de T ≈ I es menor y con 2e-8 se colaba el ruido del acelerómetro; se
+// bajó a 2,7e-9 al sintonizar (σ_η = 5,2e-5 rad/paso ≈ e·|ω|·Δt con
+// e·|ω| ≈ 3 °/s; τ del filtro ≈ 86 ms en vez de 32 ms).
+#define Q_ETA            2.7e-9f    // [rad²]  (φ y θ)
 // q_ψ > q_η: el error del modelo T ≈ I es mucho mayor en ψ que en φ, θ al
 // girar con la placa inclinada (ψ̇ = (q sφ + r cφ)/cθ ≠ r), y φ, θ los corrige
-// el acelerómetro a 1 kHz mientras ψ sólo el magnetómetro a 50 Hz. Con 10·q_η
+// el acelerómetro a 1 kHz mientras ψ sólo el magnetómetro a 50 Hz. Con 2e-7 (antes 2e-8)
 // el error ψ_kf − ψ_mag bajó de 10,9° a 5,1° rms en datos/20261209_013527
 // (filtro reproducido sobre la grabación), a cambio de algo más de ruido.
 #define Q_PSI            2e-7f      // [rad²]  (ψ)
 #define Q_B             5e-12f     // [(rad/s)²]
 // R = diag(r_φ, r_θ, r_ψ): varianza de φ_acc, θ_acc y ψ_mag medida con la IMU
-// quieta (python grabar.py 60 y luego analizar_R.py, que puede escribirlas
+// quieta (python reposo.py, que graba, analiza y puede escribirlas
 // aquí; al final de cada línea queda la grabación de donde salieron).
 // Correlación entre φ_acc y θ_acc baja → R diagonal. (Hoja de datos: 2,7e-5.)
 #define R_PHI            1.984e-05f  // [rad²] datos/20261209_003407

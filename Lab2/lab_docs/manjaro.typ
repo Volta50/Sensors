@@ -21,46 +21,29 @@ El giróscopo mide $omega_b = [p, q, r]^T$ en el marco del cuerpo, que se relaci
 
 === Error de la aproximación $T approx I$
 
-Se comparan las tasas de Euler reales, $dot(eta) = T omega_b$, con las aproximadas, $dot(eta) approx omega_b$, mediante el error relativo
+El error relativo entre las tasas reales, $T omega_b$, y las aproximadas, $omega_b$, es
 
 $ e = (norm((T - I) omega_b)) / (norm(T omega_b)). $ <eq-error>
 
-El error es lineal en $omega_b$, así que solo depende de su dirección. Se tomó $omega_b = [1, 1, 1]^T$ rad/s (igual rotación en los tres ejes).
+Solo depende de la dirección de $omega_b$. Con $bold(v) = T omega_b$ y $E = T^(-1)$ (ec. 9 de la guía) queda $e = norm((I - E) bold(v)) \/ norm(bold(v))$, cuyo máximo sobre todas las direcciones es el mayor valor singular de $I - E(phi, theta)$.
 
 #figure(
   table(
-    columns: 6,
+    columns: 3,
     align: center,
-    table.header([$phi = theta$], [$T omega_b$ (rad/s)], [Error $dot(phi)$], [Error $dot(theta)$], [Error $dot(psi)$], [Error $e$]),
-    [$10 degree$], [$[1.204, 0.811, 1.176]^T$], [17.0 %], [23.3 %], [15.0 %], [17.6 %],
-    [$30 degree$], [$[1.789, 0.366, 1.577]^T$], [44.1 %], [173.2 %], [36.6 %], [48.3 %],
+    table.header([$phi = theta$], [$e$ con $omega_b = [1,1,1]^T$], [$e$ peor caso]),
+    [$10 degree$], [17.6 %], [24.6 %],
+    [$30 degree$], [48.3 %], [72 %],
   ),
-  caption: [Error de la aproximación $T approx I$ con $omega_b = [1, 1, 1]^T$ rad/s.],
+  caption: [Error de la aproximación $T approx I$.],
 ) <tab-error>
-
-El error por componente no es una buena medida: a $30 degree$ el de $dot(theta)$ es 173 % porque la tasa real es pequeña ($0.366$ rad/s). Por eso se usa el error vectorial $e$. La @fig-vectores muestra la diferencia entre ambos vectores en magnitud y dirección.
-
-#figure(
-  image("images/fig3_vectores_3d.pdf", width: 90%),
-  caption: [Vector de tasas de Euler real y aproximado en el espacio $(dot(phi), dot(theta), dot(psi))$.],
-) <fig-vectores>
-
-Como $e$ depende de la dirección de $omega_b$, el valor obtenido con $[1,1,1]^T$ no es necesariamente el máximo. Para encontrar el peor caso se evaluó $e$ en 20 000 direcciones unitarias distribuidas uniformemente sobre la esfera (malla de Fibonacci) y se tomó el máximo para cada ángulo. El resultado se puede verificar analíticamente: si $E = T^(-1)$ es la matriz de la ec. 9 de la guía,
-
-$ E(phi, theta) = mat(1, 0, -sin theta; 0, cos phi, sin phi cos theta; 0, -sin phi, cos phi cos theta), $
-
-y se toma $bold(v) = T omega_b$ (luego $omega_b = E bold(v)$), la @eq-error queda
-
-$ e = (norm((I - E) bold(v))) / (norm(bold(v))), $
-
-cuyo máximo sobre todas las direcciones es el mayor valor singular de $I - E(phi, theta)$. Ambos métodos coinciden: el peor caso es 24.6 % a $10 degree$ y 72 % a $30 degree$. La @fig-error muestra $e$ en función del ángulo para $omega_b = [1,1,1]^T$, para el promedio sobre todas las direcciones y para el peor caso.
 
 #figure(
   image("images/fig2_error_vs_angulo.pdf", width: 75%),
   caption: [Error relativo de la aproximación $T approx I$ en función de $phi = theta$.],
 ) <fig-error>
 
-La aproximación tiene un error del orden de 18 % a $10 degree$ y de 48 % a $30 degree$. Este error se incluye en la covarianza de proceso $bold(Q)$.
+Este error se incluye en la covarianza de proceso $bold(Q)$.
 
 == Modelo discreto: matrices $bold(F)$ y $bold(G)$
 
@@ -82,7 +65,7 @@ El ruido de proceso entra de forma aditiva en cada estado:
 
 Se supone que los ángulos son independientes entre sí, al igual que los sesgos, por lo que $bold(Q)$ es diagonal:
 
-$ bold(Q) = mat(q_eta I_3, 0_3; 0_3, q_b I_3). $
+$ bold(Q) = "diag"(q_eta, q_eta, q_psi, q_b, q_b, q_b). $
 
 *Ángulos.* Se considera una inclinación de operación de $plus.minus 15 degree$ y una velocidad angular de $30 degree"/s"$. Con la @eq-error, a $15 degree$ el error es $e = 26.2 %$. El error de ángulo por muestra es
 
@@ -90,7 +73,15 @@ $ sigma_eta = e dot.c norm(omega_b) dot.c Delta t = 0.262 dot.c 0.524 "rad/s" do
 
 $ q_eta = sigma_eta^2 approx 2 times 10^(-8) "rad"^2. $
 
-El ruido del giróscopo según la hoja de datos (Tabla 3) es $0.007 degree"/s"\/sqrt("Hz")$, que equivale a una varianza por muestra de $(0.007 dot.c pi\/180)^2 dot.c Delta t = 1.5 times 10^(-11) "rad"^2$. Es tres órdenes de magnitud menor que el error de modelo, así que no se tiene en cuenta.
+Este es el peor caso: supone $15 degree$ y $30 degree"/s"$ todo el tiempo. Con ese valor la ganancia en régimen permanente es $K approx sqrt(q_eta \/ r_phi) = 0.032$ ($tau approx Delta t \/ K = 32$ ms) y se colaba el ruido del acelerómetro en la estimación. Al sintonizar se bajó a
+
+$ q_eta = 2.7 times 10^(-9) "rad"^2, $
+
+que corresponde a $e dot.c norm(omega_b) approx 3 degree"/s"$ (por ejemplo, $10 degree$ de inclinación girando a $17 degree"/s"$), un movimiento típico de la prueba. Así $K approx 0.012$ ($tau approx 86$ ms) y el ruido del ángulo estimado, que escala como $(q_eta r_phi)^(1\/4)$, baja de $0.045 degree$ a $0.028 degree$.
+
+*Yaw.* El error de $T approx I$ es mayor en $psi$ ($dot(psi) = (q sin phi + r cos phi) \/ cos theta$) y $psi$ solo se corrige a 50 Hz con una medición 40 veces más ruidosa (sección de $bold(R)$). Con $q_psi = 2 times 10^(-8) "rad"^2$ el yaw estimado se quedaba atrás del magnetómetro al girar inclinado; con $q_psi = 2 times 10^(-7) "rad"^2$ el error $psi_"KF" - psi_"mag"$ bajó de $10.9 degree$ a $5.1 degree$ rms en una grabación de prueba.
+
+El ruido del giróscopo según la hoja de datos (Tabla 3) es $0.007 degree"/s"\/sqrt("Hz")$, que equivale a una varianza por muestra de $(0.007 dot.c pi\/180)^2 dot.c Delta t = 1.5 times 10^(-11) "rad"^2$. Es dos órdenes de magnitud menor que $q_eta$, así que no se tiene en cuenta.
 
 *Sesgos.* La hoja de datos no da la desviación de Allan, por lo que se usa el coeficiente de temperatura del offset, $0.05 degree"/s/K"$ (Tabla 3). Suponiendo un cambio de 2 K en 10 min, el sesgo varía $0.1 degree"/s" = 1.75 times 10^(-3)$ rad/s en $N = 600 "s" \/ Delta t = 6 times 10^5$ muestras. Para una caminata aleatoria la varianza crece linealmente con el número de pasos:
 
@@ -98,7 +89,7 @@ $ q_b = (1.75 times 10^(-3))^2 / (6 times 10^5) approx 5 times 10^(-12) ("rad/s"
 
 Por tanto,
 
-$ bold(Q) = "diag"(2 times 10^(-8), 2 times 10^(-8), 2 times 10^(-8), 5 times 10^(-12), 5 times 10^(-12), 5 times 10^(-12)). $
+$ bold(Q) = "diag"(2.7 times 10^(-9), 2.7 times 10^(-9), 2 times 10^(-7), 5 times 10^(-12), 5 times 10^(-12), 5 times 10^(-12)). $
 
 == Vector de observación: matriz $bold(H)$
 
@@ -114,7 +105,19 @@ El acelerómetro no mide la gravedad sino la fuerza específica; en reposo $bold
 
 Como $psi$ no es observable con solo la IMU, la observación es $bold(z)_k = [phi, theta]^T$, calculada con la @eq-ang-acc, y
 
-$ bold(H) = mat(1, 0, 0, 0, 0, 0; 0, 1, 0, 0, 0, 0). $
+$ bold(H)_"IMU" = mat(1, 0, 0, 0, 0, 0; 0, 1, 0, 0, 0, 0). $
+
+*Magnetómetro.* El yaw se obtiene del campo calibrado $bold(m)_"cal"$ (sección de calibración) llevado al plano horizontal con los ángulos $phi$, $theta$ ya estimados en la predicción del paso:
+
+$ X_h = m_x cos theta + m_y sin phi sin theta + m_z cos phi sin theta, quad Y_h = m_y cos phi - m_z sin phi, $
+
+$ psi_"mag" = "atan2"(-Y_h, X_h) + delta. $ <eq-psi-mag>
+
+Cuando hay lectura nueva del magnetómetro, $bold(z)_k = [phi, theta, psi_"mag"]^T$ y
+
+$ bold(H) = mat(1, 0, 0, 0, 0, 0; 0, 1, 0, 0, 0, 0; 0, 0, 1, 0, 0, 0). $
+
+El filtro corre a 1 kHz y el magnetómetro entrega datos a 50 Hz, así que en 1 de cada 20 pasos se corrige con $bold(H)$ de $3 times 6$ y en los demás con $bold(H)_"IMU"$, que son sus dos primeras filas. $bold(R)$ se recorta igual. Entre lecturas $psi$ avanza solo con el giróscopo.
 
 == Covarianza de medición $bold(R)$
 
@@ -136,6 +139,10 @@ La correlación entre ambos es $0.014$, así que $bold(R)$ es diagonal:
 $ bold(R) = "diag"(1.987 times 10^(-5), 1.785 times 10^(-5)) "rad"^2, $
 
 del mismo orden que el valor de la hoja de datos ($2.7 times 10^(-5) "rad"^2$, Tabla 13).
+
+Para $psi_"mag"$ se midió de la misma forma la varianza con el sensor quieto: $r_psi = 7.475 times 10^(-4) "rad"^2$ ($sigma = 1.6 degree$). Es unas 40 veces mayor que $r_phi$ y $r_theta$, por la resolución del MLX90393 frente a un campo horizontal de solo unos 26 µT. Con magnetómetro,
+
+$ bold(R) = "diag"(r_phi, r_theta, r_psi). $
 
 El filtro supone que este ruido es blanco y gaussiano. La desviación de Allan (@fig-allan) cae con pendiente $-1\/2$, propia del ruido blanco, hasta $tau approx 2$ s; por encima aparece una deriva lenta de unos $0.01 degree$, despreciable a la escala del filtro (1 ms).
 
@@ -163,4 +170,36 @@ Esta $bold(R)$ vale en reposo. Con movimiento el acelerómetro también mide la 
 // imu_raw.csv (al intercambiar x e y, r_φ y r_θ también se intercambian).
 // TODO: si al sintonizar se cambia R, actualizar el último párrafo con el valor final.
 
-// TODO magnetómetro (sección 8 del enunciado): va en otra parte.
+== Calibración del magnetómetro
+
+Se usó un MLX90393 en el mismo bus I2C (`0x0C`), leído a 50 Hz con `GAIN_SEL` $= 7$, `OSR` $= 1$ y `DIG_FILT` $= 5$ ($0.150$ µT/LSB en $x$, $y$; $0.242$ µT/LSB en $z$; conversión de $13.3$ ms). Sus lecturas se pasan al marco del cuerpo con
+
+$ bold(m)_b = bold(C)_(b m) bold(m)_m, quad bold(C)_(b m) = mat(0, -1, 0; -1, 0, 0; 0, 0, -1). $
+
+El signo de $z$ se verificó con la inclinación del campo, que debe ser constante y hacia abajo en cualquier postura.
+
+Con el sensor girado en todas las direcciones se corrigen el hierro duro (offset $bold(m)_0$) y el hierro suave (escala $bold(s)$ por eje):
+
+$ m_(0,i) = (max(m_i) + min(m_i)) / 2, quad r_i = (max(m_i) - min(m_i)) / 2, quad s_i = macron(r) / r_i, $
+
+$ bold(m)_"cal" = (bold(m)_b - bold(m)_0) dot.o bold(s). $
+
+#figure(
+  table(
+    columns: 4,
+    align: center,
+    table.header([], [$x_b$], [$y_b$], [$z_b$]),
+    [Offset $m_0$ (µT)], [$-11.25$], [$24.75$], [$-30.13$],
+    [Escala $s$], [$1.024$], [$0.998$], [$0.978$],
+  ),
+  caption: [Calibración del magnetómetro, en el marco del cuerpo.],
+) <tab-mag>
+
+Esto equivale a $bold(m)_"cal" = bold(A)(bold(m)_b - bold(m)_0)$ con $bold(A) = "diag"(bold(s))$. Un ajuste de elipsoide con $bold(A)$ completa da términos fuera de la diagonal menores al 1 %, por lo que se desprecian; el hierro suave es pequeño (escalas a menos de 3 % de 1). Con esta calibración $|bold(m)_"cal"| = 28.6 plus.minus 1.4$ µT entre orientaciones (@fig-mag).
+
+#figure(
+  image("images/fig_mag_validacion.pdf", width: 100%),
+  caption: [Mediciones del magnetómetro antes y después de la calibración. Los puntos calibrados quedan sobre una esfera centrada en el origen.],
+) <fig-mag>
+
+La declinación en Bogotá es $8 degree 51'$ W (NOAA, WMMHR-2025), es decir $delta = -8.85 degree$ en la ecuación (25) de la guía.

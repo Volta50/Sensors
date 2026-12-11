@@ -9,7 +9,8 @@ ver_avion.py — Un avión de papel 3D por cada estimación de la orientación:
     Kalman completo       acc + gyro + mag
 
 La orientación se arma como en la ecuación (6): R = R_z(ψ) R_y(θ) R_x(φ)
-(ver myoki/avion.py). Punta del ala izquierda roja, derecha verde. Del avión
+(ver myoki/avion.py). Cara de arriba blanca, de abajo azul;
+punta del ala izquierda roja, derecha verde. Del avión
 salen sus ejes x_b (nariz), y_b (ala derecha) y z_b (abajo), en flechas
 gruesas; abajo, en flechas finas, los ejes fijos N, E, D.
 
@@ -107,7 +108,7 @@ def flecha(o, d):
 class Panel(QtWidgets.QWidget):
     """Una vista 3D con un avión, sus ejes, su sombra, el suelo y los ejes NED."""
 
-    def __init__(self, titulo, mide, tri_b, rgb, seg_b, con_vectores=True):
+    def __init__(self, titulo, mide, tri_b, rgb, sombra, seg_b, con_vectores=True):
         super().__init__()
         self.tri_b, self.rgb, self.seg_b, self.mide = tri_b, rgb, seg_b, mide
         self.con_vectores = con_vectores
@@ -142,7 +143,8 @@ class Panel(QtWidgets.QWidget):
 
         n = len(tri_b)
         self.caras = np.arange(3 * n).reshape(n, 3)
-        vacio = gl.MeshData(vertexes=np.zeros((3 * n, 3)), faces=self.caras)
+        self.caras_sombra = self.caras[sombra]
+        vacio = gl.MeshData(vertexes=np.zeros((3 * n, 3)), faces=self.caras_sombra)
         self.sombra = gl.GLMeshItem(meshdata=vacio, smooth=False, drawEdges=False, shader=None,
                                     color=(0, 0, 0, 0.15), glOptions="translucent")
         self.malla = gl.GLMeshItem(meshdata=gl.MeshData(vertexes=np.zeros((3 * n, 3)),
@@ -197,7 +199,7 @@ class Panel(QtWidgets.QWidget):
                                faceColors=colores_iluminados(tri, self.rgb))
         vs = v.copy()
         vs[:, 2] = Z_SUELO + 0.005                        # proyección sobre el suelo
-        self.sombra.setMeshData(vertexes=vs, faces=self.caras)
+        self.sombra.setMeshData(vertexes=vs, faces=self.caras_sombra)
         self.bordes.setData(pos=(self.seg_b @ M.T).reshape(-1, 3))
         for i in range(3):
             d = M[:, i] * L_CUERPO                        # eje i del cuerpo en pantalla
@@ -252,11 +254,11 @@ def main():
     print(f"[ver_avion] conectado a {args.host}")
 
     app = pg.mkQApp("Lab 2 MYOKI — avión de papel")
-    tri_b, rgb = triangulos_avion()
+    tri_b, rgb, sombra = triangulos_avion()
     seg_b = bordes_avion()
     ventana = QtWidgets.QWidget()
     ventana.setWindowTitle("Lab 2 MYOKI — orientación estimada · R = R_z(ψ) R_y(θ) R_x(φ)")
-    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, seg_b, con_vectores)
+    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, sombra, seg_b, con_vectores)
                for top in topicos}
 
     if len(topicos) == 1:

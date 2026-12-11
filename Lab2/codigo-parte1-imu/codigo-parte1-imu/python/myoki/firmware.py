@@ -2,7 +2,7 @@
 firmware.py — Lee y escribe constantes de myoki_imu_kf.ino.
 
 Así el firmware es la única fuente de los valores de diseño: el sintonizador y
-el simulador los leen de ahí, y analizar_R.py / calibrar_mag.py pueden escribir
+el simulador los leen de ahí, y reposo.py / calibrar_mag.py pueden escribir
 lo que calculan (después hay que volver a cargar el firmware en la ESP32).
 """
 import re

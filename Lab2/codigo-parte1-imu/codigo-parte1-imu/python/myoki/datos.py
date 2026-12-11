@@ -17,7 +17,7 @@ FIRMWARE = os.path.normpath(os.path.join(PYTHON, "..", "firmware", "myoki_imu_kf
 IMAGENES = os.path.normpath(os.path.join(PYTHON, "..", "..", "..", "lab_docs", "images"))
 
 # Grabaciones tomadas con el montaje anterior de la BMI160, C_BS = diag(1, −1, −1).
-# analizar_allan.py las pasa solo al montaje actual (x_b = y_s, y_b = x_s, z_b = −z_s).
+# reposo.py las pasa solo al montaje actual (x_b = y_s, y_b = x_s, z_b = −z_s).
 MONTAJE_VIEJO = {"20261208_001422"}
 # Grabación en reposo (118 s) de la que salen las figuras de R en la memoria.
 GRABACION_MEMORIA = "20261208_001422"
