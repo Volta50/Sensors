@@ -1,0 +1,278 @@
+%% Datasheet: Sensor capacitivo de nivel de agua (Laboratorio de Sensores y Actuadores)
+%% Valores tomados de ../resultados/resultados.md (scripts/analisis_datasheet.py,
+%% datos de ../data/final/calibracion_Up.csv y calibracion_Down.csv, 18-11-2026).
+%% Los textos en rojo marcados con \pendiente{} son datos del montaje que faltan por completar.
+\documentclass[10pt]{datasheet}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={.}, group-digits=false}
+\usepackage{tabularx, threeparttable, multirow}
+
+% Marca para los datos que faltan por completar (borrar el color al terminar)
+\newcommand{\pendiente}[1]{\textcolor{red}{[#1]}}
+
+\title{Sensor Capacitivo de Nivel de Agua}
+\author{\pendiente{Integrantes del grupo}}
+\date{2026-II}
+\revision{Revisión 1}
+\companylogo{
+	\includegraphics[width=0.3\linewidth]{imgs/logo/stark.png}
+}
+
+\begin{document}
+\maketitle
+
+\section{Características principales}
+\begin{itemize}
+    \item Rango de medición (FSI): \SIrange{0}{15}{cm} de columna de agua.
+    \item Salida analógica en tensión, \SIrange{1.24}{1.47}{V} (pendiente negativa: la tensión baja al subir el nivel).
+    \item Sensibilidad media: \SI{-15.9}{mV/cm}.
+    \item Exactitud: $\pm$\SI{1.1}{cm} en \SIrange{2}{15}{cm} (máx.\ \SI{2.25}{cm} en todo el rango).
+    \item Histéresis despreciable en \SIrange{2}{15}{cm}; \SI{6.4}{\%} FSO cerca del fondo.
+    \item Lectura directa con el ADC de un ESP32 (12 bits, atenuación \SI{11}{dB}).
+    \item Sin partes móviles ni contacto eléctrico con el líquido.
+\end{itemize}
+
+\section{Aplicaciones}
+\begin{itemize}
+    \item Monitoreo de nivel en tanques y recipientes pequeños de agua (hasta \SI{15}{cm}).
+    \item Alarmas de nivel bajo / alto y control de llenado on-off con bombas o electroválvulas.
+    \item Sistemas de riego, acuarios, bebederos y prácticas académicas de instrumentación.
+    \item Aplicaciones donde basta una resolución del orden de \SI{1}{cm} (o \SI{0.2}{cm} promediando).
+\end{itemize}
+\textbf{No recomendado} para medición de precisión, volumen facturable ni líquidos distintos al agua sin recalibrar.
+
+\section{Descripción general}
+El sensor mide el nivel de agua en un recipiente a partir del cambio de capacitancia entre dos electrodos
+que quedan parcialmente sumergidos. Un circuito de acondicionamiento convierte esa capacitancia en una
+tensión continua que se lee con el ADC de un microcontrolador ESP32 (GPIO34). El firmware toma ráfagas
+de 100 muestras en \SI{1}{s} y entrega su media y desviación estándar por puerto serie, lo que permite
+cambiar resolución por tiempo de respuesta.
+
+\pendiente{Describir la construcción: material y forma de los electrodos (placas, cintas, tubo
+coaxial…), longitud útil, separación, aislamiento y recipiente usado.}
+
+\section{Principio de funcionamiento}
+Dos electrodos de altura $L$ forman un condensador. La parte sumergida (altura $h$) tiene como
+dieléctrico al agua ($\varepsilon_r \approx 80$) y la parte seca al aire ($\varepsilon_r \approx 1$).
+Las dos partes están en paralelo, por lo que la capacitancia crece linealmente con el nivel:
+\[
+C(h) = C_0 + \frac{\varepsilon_0\, w}{d}\,(\varepsilon_{r,\mathrm{agua}} - \varepsilon_{r,\mathrm{aire}})\, h ,
+\]
+donde $w$ es el ancho de los electrodos, $d$ su separación y $C_0$ la capacitancia con el
+recipiente vacío (incluye cables y parásitas). Como $\varepsilon_{r,\mathrm{agua}} \gg 1$, el cambio
+relativo es grande. El circuito de acondicionamiento traduce $C(h)$ en una tensión $V_{out}$ que
+\emph{disminuye} cuando $C$ aumenta, de ahí la pendiente negativa de la curva de calibración.
+
+\pendiente{Explicar en una o dos frases cómo el circuito convierte $C$ en tensión (p.\ ej.\ oscilador
+RC / 555 + filtro, divisor capacitivo con excitación AC + rectificador, etc.).}
+
+\section{Circuito de conexión}
+\pendiente{Insertar el esquemático (circuitikz o imagen) con valores de componentes.}
+
+\begin{table}[h]
+\caption{Conexiones}
+\begin{tabularx}{\columnwidth}{l | X}
+    \thickhline
+    \textbf{Pin} & \textbf{Función} \\
+    \hline
+    $V_{CC}$ & Alimentación \pendiente{tensión} \\
+    GND & Tierra común con el microcontrolador \\
+    $V_{out}$ & Salida analógica a GPIO34 (ADC1\_CH6) del ESP32 \\
+    \thickhline
+\end{tabularx}
+\end{table}
+
+\section{Especificaciones eléctricas}
+\begin{table*}[t]
+\begin{threeparttable}
+\caption{Características eléctricas y de adquisición}
+\begin{tabularx}{\textwidth}{l | c | c c c | c | X}
+    \thickhline
+    \textbf{Parámetro} & \textbf{Símbolo} & \textbf{Mín.} & \textbf{Típ.} & \textbf{Máx.} &
+    \textbf{Unidad} & \textbf{Condiciones} \\
+    \hline
+    Tensión de alimentación & $V_{CC}$ & \pendiente{} & \pendiente{} & \pendiente{} & V & \\
+    Consumo de corriente & $I_{CC}$ & – & \pendiente{} & – & mA & \\
+    Tensión de salida & $V_{out}$ & 1.24 & – & 1.47 & V & $h$ = 15 cm (mín.) a 0 cm (máx.), agua de grifo \\
+    Rango de entrada del ADC & $V_{ADC}$ & 0.1 & – & 3.1 & V & ESP32, atenuación 11 dB; nunca superar 3.3 V \\
+    Resolución del ADC & LSB & – & 0.76 & – & mV & 12 bits (3.1 V / 4095) \\
+    Ruido de salida & $\sigma_V$ & 12.1 & 14.7 & 20.2 & mV & Una lectura; 100 lecturas a 100 Hz por nivel \\
+    Tasa de muestreo & $f_s$ & – & 100 & – & Hz & Ráfaga de 100 muestras (1 s) por medición \\
+    \thickhline
+\end{tabularx}
+\end{threeparttable}
+\end{table*}
+
+\section{Características mecánicas}
+\begin{itemize}
+    \item Longitud útil de medición: \SI{15}{cm} (calibrado de 0 a 15 cm). \pendiente{longitud total}
+    \item Electrodos: \pendiente{material, dimensiones, separación}.
+    \item Aislamiento / encapsulado: \pendiente{}.
+    \item Montaje: vertical, fijo a la pared del recipiente. \pendiente{confirmar}
+    \item Medio de prueba: agua de grifo a temperatura ambiente.
+\end{itemize}
+
+\section{Características estáticas}
+\begin{table*}[t]
+\begin{threeparttable}
+\caption{Resumen de características estáticas (subida + bajada, 100 lecturas por nivel)}
+\begin{tabularx}{\textwidth}{l | c | X}
+    \thickhline
+    \textbf{Especificación} & \textbf{Valor} & \textbf{Cómo se obtuvo} \\
+    \hline
+    FSI (rango de entrada) & 0 – 15 cm & Rango de nivel calibrado \\
+    FSO (rango de salida) & 228 mV (1244 – 1472 mV) & Máx. $-$ mín.\ de las medias medidas; 238 mV sobre la recta ($|m|\cdot$FSI) \\
+    Sensibilidad & $-15.9$ mV/cm & Pendiente del ajuste lineal; $-17.4$ mV/cm si se ajusta solo 2 – 15 cm \\
+    No linealidad & $\pm$35.8 mV (15.0 \% FSO) & Máx.\ desviación a la recta, en $h=0$; 8.5 \% FSO en 2 – 15 cm \\
+    Histéresis & 15.2 mV (6.4 \% FSO, 0.95 cm) & Máx.\ $|V_{sub}-V_{baj}|$, en $h=0$; $\le$ 9.9 mV (0.62 cm) en 2 – 15 cm \\
+    Precisión & $\sigma$ = 14.7 mV $\Rightarrow$ $\pm$0.93 cm (1$\sigma$) & RMS de las desviaciones estándar de las 100 lecturas por nivel \\
+    Exactitud & $\pm$2.25 cm (15 \% FSI) & Máx.\ $|h_{est}-h_{real}|$ con la recta; RMS 0.86 cm; $\pm$1.1 cm en 2 – 15 cm \\
+    Repetibilidad & $\pm$1.86 cm (2$\sigma$, 12.4 \% FSO) & Estimada con la dispersión en un mismo punto (un ciclo por dirección) \\
+    Resolución & 1.86 cm / 0.19 cm & Una lectura / media de 100 lecturas ($2\sigma/S$); límite del ADC 0.05 cm \\
+    \thickhline
+\end{tabularx}
+\end{threeparttable}
+\end{table*}
+
+\subsection{Procedimiento de calibración}
+El nivel se varió en pasos de \SI{1}{cm} de 0 a \SI{15}{cm} (subida, llenado) y de 14 a \SI{0}{cm}
+(bajada, vaciado), midiendo la altura con una regla. En cada nivel, tras dejar que el agua se
+estabilizara, se tomaron 100 lecturas en \SI{1}{s}; se reporta su media y su desviación estándar.
+Todas las especificaciones se calcularon con el script \texttt{analisis\_datasheet.py}.
+
+\subsection{Curva de calibración, sensibilidad y FSO}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figuras/1_calibracion.pdf}
+    \caption{Curva de calibración. Bandas: $\pm1\sigma$ de las 100 lecturas.}
+    \label{fig:cal}
+\end{figure}
+Con los 31 puntos (subida + bajada) el ajuste por mínimos cuadrados es
+\[
+V_{out} = -15.89\,h + 1493 \;\text{mV}, \qquad R^2 = 0.964 .
+\]
+La \textbf{sensibilidad} es la pendiente, $S = \SI{-15.9}{mV/cm}$: cada centímetro de agua reduce la
+salida en unos \SI{16}{mV}. El \textbf{FSI} es \SIrange{0}{15}{cm} y el \textbf{FSO} medido es
+\SI{228}{mV} (\SI{1472}{mV} vacío, \SI{1244}{mV} a \SI{15}{cm}). El FSO es pequeño frente al rango del
+ADC (\SI{3}{V}): solo se aprovecha cerca del \SI{8}{\%} de la escala.
+
+\subsection{Linealidad}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figuras/5_sensibilidad_local.pdf}
+    \caption{Sensibilidad local $|\Delta V/\Delta h|$ entre niveles consecutivos.}
+    \label{fig:sl}
+\end{figure}
+La curva tiene forma de ``S'' suave (Fig.~\ref{fig:cal}): es plana en los primeros \SI{2}{cm} y
+más empinada entre 9 y \SI{12}{cm}. La sensibilidad local (Fig.~\ref{fig:sl}) va de
+$-5$ a \SI{35}{mV/cm} (un valor negativo indica un tramo no monótono), y en la bajada el tramo 0 – \SI{1}{cm} no es monótono. La máxima
+desviación a la recta es \SI{35.8}{mV} (\SI{15}{\%} FSO) en $h = 0$. Si se descartan los primeros
+\SI{2}{cm} la no linealidad baja a \SI{8.5}{\%} FSO ($R^2 = 0.979$). La zona muerta inicial se
+atribuye a \pendiente{p.\ ej.\ que el extremo inferior de los electrodos no llega al fondo / efecto de
+borde / capacitancia parásita de los cables}.
+
+\subsection{Histéresis}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figuras/2_histeresis.pdf}
+    \caption{Diferencia subida $-$ bajada en cada nivel.}
+    \label{fig:hist}
+\end{figure}
+Se calculó como $\max|V_{sub}(h) - V_{baj}(h)|$ en los 15 niveles comunes (Fig.~\ref{fig:hist}).
+El máximo es \SI{15.2}{mV} en $h=0$ (\SI{6.4}{\%} FSO $\approx$ \SI{0.95}{cm}). Como cada punto es la
+media de 100 lecturas, una diferencia menor que $\pm$\SI{4.2}{mV} se explica solo por ruido (95\,\%):
+11 de 15 niveles caen en esa zona. Las diferencias en 0, 1, 9 y \SI{11}{cm} se atribuyen a la película de
+agua que queda adherida a los electrodos al vaciar y a errores de lectura de la regla; en la
+práctica la histéresis es despreciable entre 2 y \SI{15}{cm}.
+
+\subsection{Precisión}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figuras/4_precision.pdf}
+    \caption{Distribución de las 100 lecturas individuales en cada nivel.}
+    \label{fig:prec}
+\end{figure}
+La precisión describe qué tan cerca están entre sí lecturas repetidas de un mismo nivel, sin importar
+si son correctas. Se calculó con la desviación estándar de las 100 lecturas en cada nivel
+(Fig.~\ref{fig:prec}); su valor RMS es $\sigma = \SI{14.7}{mV}$ (entre 12.1 y \SI{20.2}{mV}),
+uniforme en todo el rango. En nivel equivale a $\sigma/|S| = \pm\SI{0.93}{cm}$ (1$\sigma$) o
+$\pm\SI{1.86}{cm}$ (2$\sigma$, 95\,\%) para \emph{una sola} lectura. Promediando las 100 lecturas de
+la ráfaga el error aleatorio se reduce en $\sqrt{100}$, a $\pm\SI{0.19}{cm}$ (2$\sigma$). El ruido
+proviene principalmente del ADC del ESP32 y del acoplamiento del circuito \pendiente{confirmar}.
+
+\subsection{Exactitud}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figuras/3_exactitud.pdf}
+    \caption{Error del nivel estimado con la recta de calibración.}
+    \label{fig:exac}
+\end{figure}
+La exactitud indica qué tan cerca está el nivel que entrega el sensor del nivel real. Se invirtió la
+recta, $h_{est} = (V - 1493)/(-15.89)$, y se comparó con la altura de la regla (Fig.~\ref{fig:exac}).
+El error máximo es \SI{2.25}{cm} (\SI{15}{\%} FSI) en $h=0$ y el error RMS \SI{0.86}{cm}. El error
+es sistemático (sigue la forma en ``S''), así que se corrige con una mejor curva: con un polinomio
+cúbico invertido el máximo baja a \SI{2.12}{cm}, y usando solo 2 – \SI{15}{cm} con su propia recta a
+$\pm\SI{1.1}{cm}$ (RMS \SI{0.57}{cm}). Una tabla de consulta (\emph{lookup table}) con interpolación
+entre los puntos medidos llevaría el error al nivel del ruido.
+
+\subsection{Repetibilidad}
+La repetibilidad es la capacidad de dar la misma salida al volver al mismo nivel en las mismas
+condiciones. Solo se hizo un ciclo de subida y uno de bajada, por lo que se \emph{estima} con la
+dispersión en un mismo punto: $\pm2\sigma = \pm\SI{29.5}{mV} = \pm\SI{1.86}{cm}$ (\SI{12.4}{\%} FSO)
+para una lectura. Como evidencia adicional, las medias de subida y bajada coinciden dentro de
+$\pm\SI{4.2}{mV}$ en 11 de 15 niveles. Para un valor definitivo se deben repetir al menos tres ciclos
+completos.
+
+\subsection{Resolución}
+Es el menor cambio de nivel que se puede distinguir. El límite del ADC es
+$\text{LSB}/|S| = \SI{0.76}{mV} / \SI{15.9}{mV/cm} = \SI{0.05}{cm}$, pero el ruido domina: dos niveles
+se distinguen si sus lecturas no se solapan ($2\sigma$), lo que da \SI{1.86}{cm} con una lectura y
+\SI{0.19}{cm} promediando 100. La resolución reportada es \textbf{\SI{0.2}{cm}} con promedio de 100
+lecturas (\SI{1}{s} por medición).
+
+\section{Cómo mejorar cada característica}
+\begin{itemize}
+    \item \textbf{Sensibilidad y FSO:} electrodos más anchos o más cercanos (mayor $w/d$) y una etapa
+    de ganancia con offset para llevar los \SI{228}{mV} a casi todo el rango de \SIrange{0.1}{3.1}{V}.
+    \item \textbf{Linealidad:} electrodos que lleguen hasta el fondo, geometría coaxial y
+    calibración por tramos o polinomio en el firmware.
+    \item \textbf{Precisión y resolución:} promediado digital (o filtro RC antes del ADC), cables
+    cortos y apantallados, alimentación estable.
+    \item \textbf{Exactitud:} calibrar en sitio con el líquido y el recipiente finales; repetir la
+    calibración si cambia la temperatura o la conductividad del agua.
+    \item \textbf{Histéresis:} recubrimiento hidrofóbico de los electrodos para que el agua escurra.
+\end{itemize}
+
+\section{Ventajas y desventajas}
+\textbf{Ventajas}
+\begin{itemize}
+    \item Sin partes móviles y sin contacto eléctrico con el agua: poco desgaste ni corrosión.
+    \item Construcción y lectura sencillas, bajo costo; se conecta directo a un ESP32.
+    \item Histéresis baja en la mayor parte del rango.
+\end{itemize}
+\textbf{Desventajas}
+\begin{itemize}
+    \item Ruido alto en una sola lectura ($\pm$\SI{1.9}{cm}): exige promediar, lo que hace la respuesta lenta (\SI{1}{s}).
+    \item No lineal, con zona muerta en los primeros \SI{2}{cm}.
+    \item FSO pequeño: aprovecha solo $\sim$\SI{8}{\%} del rango del ADC.
+    \item Depende de la permitividad del líquido; otro líquido o temperatura requiere recalibrar.
+    \item Repetibilidad estimada con un solo ciclo.
+\end{itemize}
+
+\section{Recomendaciones del fabricante}
+\begin{itemize}
+    \item Usar en el rango \SIrange{2}{15}{cm}; por debajo de \SI{2}{cm} la lectura no es confiable.
+    \item Promediar al menos 100 lecturas por medición y usar la curva de calibración (no solo la recta).
+    \item Calibrar con el mismo recipiente, líquido y longitud de cables que en la aplicación final.
+    \item Montar el sensor vertical y fijo; esperar a que la superficie del agua se calme antes de medir.
+    \item No aplicar más de \SI{3.3}{V} al pin del ADC; compartir tierra con el microcontrolador.
+    \item Mantener los electrodos limpios y secos por fuera del recipiente; evitar burbujas y espuma.
+\end{itemize}
+
+\end{document}
