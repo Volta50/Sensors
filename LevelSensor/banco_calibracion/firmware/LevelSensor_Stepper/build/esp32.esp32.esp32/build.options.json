@@ -1,0 +1,9 @@
+{
+  "additionalFiles": "",
+  "compiler.optimization_flags": "-Os",
+  "customBuildProperties": "",
+  "fqbn": "esp32:esp32:esp32",
+  "hardwareFolders": "/home/wyvern/.arduino15/packages/esp32/hardware/esp32/3.3.12,/home/wyvern/.arduino15/packages/esp32/hardware/esp32/3.3.12",
+  "otherLibrariesFolders": "/home/wyvern/Arduino/libraries",
+  "sketchLocation": "/home/wyvern/repos/Sensors/LevelSensor/banco_calibracion/firmware/LevelSensor_Stepper"
+}
