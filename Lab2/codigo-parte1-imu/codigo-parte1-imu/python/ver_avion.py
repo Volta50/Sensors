@@ -14,10 +14,11 @@ punta del ala izquierda roja, derecha verde. Del avión
 salen sus ejes x_b (nariz), y_b (ala derecha) y z_b (abajo), en flechas
 gruesas; abajo, en flechas finas, los ejes fijos N, E, D.
 
-Vectores medidos (salen del centro del avión, normalizados):
-    g  (morado)   gravedad medida por el acelerómetro, g_b = −f_b
-    B  (naranja)  campo magnético calibrado, (m_b − MAG_OFFSET)·MAG_ESCALA
-Están medidos en {b} y se dibujan rotados con la orientación ESTIMADA de cada
+Vectores medidos (salen del centro del avión, normalizados), cada uno sólo en
+el panel del sensor que lo mide:
+    g  (morado)   gravedad medida por el acelerómetro, g_b = −f_b   → «Sólo acelerómetro»
+    B  (naranja)  campo magnético calibrado, (m_b − MAG_OFFSET)·MAG_ESCALA → «Sólo magnetómetro»
+Están medidos en {b} y se dibujan rotados con la orientación ESTIMADA del
 panel. Si la estimación es buena, g apunta recto hacia abajo y B queda fijo,
 apuntando al norte magnético e inclinado hacia abajo, aunque el avión gire.
 En flechas tenues, las direcciones esperadas (abajo, y el norte magnético con
@@ -59,6 +60,8 @@ EJES = [("x", (0.85, 0.15, 0.15, 1)), ("y", (0.15, 0.6, 0.15, 1)), ("z", (0.15, 
 L_VEC = 1.3                     # largo de las flechas g y B
 # nombre, color de la flecha medida (la esperada usa el mismo, más tenue)
 VECTORES = [("g", (0.50, 0.15, 0.65)), ("B", (0.95, 0.55, 0.05))]
+# índices en VECTORES que dibuja cada panel: sólo el del sensor que lo mide
+VECTORES_PANEL = {"est/acc": (0,), "est/mag": (1,)}
 
 
 def calibracion_mag():
@@ -108,10 +111,10 @@ def flecha(o, d):
 class Panel(QtWidgets.QWidget):
     """Una vista 3D con un avión, sus ejes, su sombra, el suelo y los ejes NED."""
 
-    def __init__(self, titulo, mide, tri_b, rgb, sombra, seg_b, con_vectores=True):
+    def __init__(self, titulo, mide, tri_b, rgb, sombra, seg_b, muestra=()):
         super().__init__()
         self.tri_b, self.rgb, self.seg_b, self.mide = tri_b, rgb, seg_b, mide
-        self.con_vectores = con_vectores
+        self.muestra = tuple(muestra)            # índices de VECTORES a dibujar
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         t = QtWidgets.QLabel(titulo)
@@ -167,22 +170,22 @@ class Panel(QtWidgets.QWidget):
             self.ejes_b.append(linea)
             self.textos_b.append(txt)
 
-        # vectores medidos g y B (gruesos) y sus direcciones esperadas (tenues)
-        self.vec, self.vec_txt, self.vec_ref = [], [], []
-        if con_vectores:
-            for nombre, col in VECTORES:
-                ref = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 0.35),
-                                        width=1.5, antialias=True, glOptions="translucent")
-                linea = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 1),
-                                          width=3.5, antialias=True)
-                txt = gl.GLTextItem(pos=np.zeros(3), text=nombre,
-                                    color=tuple(int(255 * c) for c in col))
-                for item in (ref, linea, txt):
-                    item.setVisible(False)           # hasta que llegue imu/raw
-                    self.vista.addItem(item)
-                self.vec_ref.append(ref)
-                self.vec.append(linea)
-                self.vec_txt.append(txt)
+        # vectores medidos (gruesos) y sus direcciones esperadas (tenues)
+        self.vec, self.vec_txt, self.vec_ref = {}, {}, {}
+        for i in self.muestra:
+            nombre, col = VECTORES[i]
+            ref = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 0.35),
+                                    width=1.5, antialias=True, glOptions="translucent")
+            linea = gl.GLLinePlotItem(pos=np.zeros((10, 3)), mode="lines", color=(*col, 1),
+                                      width=3.5, antialias=True)
+            txt = gl.GLTextItem(pos=np.zeros(3), text=nombre,
+                                color=tuple(int(255 * c) for c in col))
+            for item in (ref, linea, txt):
+                item.setVisible(False)           # hasta que llegue imu/raw
+                self.vista.addItem(item)
+            self.vec_ref[i] = ref
+            self.vec[i] = linea
+            self.vec_txt[i] = txt
 
         self.texto = QtWidgets.QLabel("esperando datos…")
         self.texto.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -191,7 +194,7 @@ class Panel(QtWidgets.QWidget):
 
     def actualizar(self, phi, theta, psi, nota="", vectores=None, referencias=None):
         """vectores = (g_b, B_b) unitarios en {b}; referencias = (g_n, B_n)
-        esperados en NED. Si faltan, no se dibujan g ni B."""
+        esperados en NED. Sólo se dibujan los de self.muestra; si faltan, ninguno."""
         M = NED_A_PANTALLA @ R_rpy(phi, theta, psi)       # {b} → NED → pantalla
         tri = self.tri_b @ M.T                            # (T, 3, 3)
         v = tri.reshape(-1, 3)
@@ -208,10 +211,11 @@ class Panel(QtWidgets.QWidget):
         partes = [f"{s} = {a * R2D:6.1f}°" if s in self.mide else f"{s} =    —  "
                   for s, a in (("φ", phi), ("θ", theta), ("ψ", psi))]
         lineas = ["   ".join(partes)]
-        if self.con_vectores and vectores is not None and referencias is not None:
+        if self.muestra and vectores is not None and referencias is not None:
             R = R_rpy(phi, theta, psi)                    # {b} → NED
             errores = []
-            for i, (nombre, _) in enumerate(VECTORES):
+            for i in self.muestra:
+                nombre = VECTORES[i][0]
                 v_n = R @ vectores[i]                     # medido, llevado a NED
                 d = NED_A_PANTALLA @ v_n * L_VEC
                 self.vec[i].setData(pos=flecha(np.zeros(3), d))
@@ -238,7 +242,7 @@ def main():
 
     topicos = ["est/kf"] if args.modo == "kalman" else list(FUENTES)
     ultimo = {top: None for top in topicos}        # sólo interesa el ÚLTIMO mensaje
-    if con_vectores:
+    if con_vectores and any(top in VECTORES_PANEL for top in topicos):
         ultimo["imu/raw"] = None
     candado = threading.Lock()
 
@@ -258,7 +262,8 @@ def main():
     seg_b = bordes_avion()
     ventana = QtWidgets.QWidget()
     ventana.setWindowTitle("Lab 2 MYOKI — orientación estimada · R = R_z(ψ) R_y(θ) R_x(φ)")
-    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, sombra, seg_b, con_vectores)
+    paneles = {top: Panel(FUENTES[top][0], FUENTES[top][1], tri_b, rgb, sombra, seg_b,
+                          VECTORES_PANEL.get(top, ()) if con_vectores else ())
                for top in topicos}
 
     if len(topicos) == 1:

@@ -168,8 +168,8 @@ const float C_MS[3][3] = {
 // cambiado para z_b = −z_m (escala igual).
 //const float MAG_OFFSET[3] = { -6.9f, 55.575f, 46.827f };    // [µT] calibración 2026-12-08 19:42
 //const float MAG_ESCALA[3] = { 0.95765f, 1.1524f, 0.9191f };  // calibración 2026-12-08 19:42
-const float MAG_OFFSET[3] = { -11.25f, 24.75f, -30.13f };   // [µT] debug_mlx90393
-const float MAG_ESCALA[3] = { 1.0241f, 0.99848f, 0.97848f };  // debug_mlx90393
+const float MAG_OFFSET[3] = { 11.325f, 26.625f, -39.083f };  // [µT] calibración 2026-12-14 16:37
+const float MAG_ESCALA[3] = { 1.0443f, 0.99698f, 0.96208f };  // calibración 2026-12-14 16:37
 // Declinación magnética local δ (NOAA). 0 = rumbo respecto al norte magnético.
 // Bogotá (4°36'24" N, 74°4'18" W), WMMHR-2025, 2026-12-09: 8°51' W ± 0°19'.
 // Este = positivo, oeste = negativo: −(8 + 51/60) = −8,85°.
